@@ -214,10 +214,12 @@ mod tests {
     #[test]
     fn hiss_stays_hiss() {
         let x = noise(1.0);
-        let y = run(Pitch::Shift(11.0), 0.0, &x);
-        let level = rms(&y[9600..]) / rms(&x);
-        assert!((0.5..2.0).contains(&level), "{level}");
-        assert_eq!(f0_of(&y), None);
+        for (pitch, formant) in [(11.0, 0.0), (11.0, 6.0), (-9.0, -5.0)] {
+            let y = run(Pitch::Shift(pitch), formant, &x);
+            let level = rms(&y[9600..]) / rms(&x);
+            assert!((0.5..2.0).contains(&level), "{pitch} {formant}: {level}");
+            assert_eq!(f0_of(&y), None, "{pitch} {formant}");
+        }
     }
 
     #[test]

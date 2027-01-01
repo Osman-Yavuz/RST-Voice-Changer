@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let worst = times.iter().max().unwrap();
         println!("{:12} blok başına {average:>8.1?}, en çok {worst:>8.1?}", preset.name());
     }
-    println!("Sınır 10 ms. Dosyalar: {OUT}");
+    println!("Süreler üç denemenin en iyisidir, sınır 10 ms. Dosyalar: {OUT}");
     Ok(())
 }
 
