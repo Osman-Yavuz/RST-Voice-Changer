@@ -32,6 +32,8 @@ pub enum Problem {
     /// Windows'un yanıtı.
     MicrophoneBlocked(String),
     UnsupportedFormat,
+    /// Açıldı ama ses alıp vermiyor; aygıtın adı.
+    Silent(String),
     /// Sistemin verdiği hata.
     Failed(String),
 }
@@ -59,6 +61,10 @@ impl Problem {
             Problem::UnsupportedFormat => "Bu mikrofonun ses biçimi desteklenmiyor. Windows'un \
                 ses ayarlarından biçimini değiştir ya da başka bir mikrofon seç."
                 .into(),
+            Problem::Silent(name) => format!(
+                "\"{name}\" açıldı ama çalışmıyor, yeniden deneniyor. Çıkarıp tak ya da başka \
+                 bir aygıt seç."
+            ),
             Problem::Failed(detail) => {
                 format!("Ses aygıtı açılamadı, yeniden denenecek. ({detail})")
             }
@@ -239,6 +245,7 @@ mod tests {
         says(Problem::MicrophoneMissing, "mikrofon");
         says(Problem::OutputMissing, "çıkış");
         says(Problem::UnsupportedFormat, "mikrofon");
+        says(Problem::Silent("Kulaklık".into()), "Kulaklık");
         says(Problem::Failed("0x1".into()), "0x1");
         let blocked = Problem::MicrophoneBlocked("0x80070005".into());
         says(blocked.clone(), "Ayarlar > Gizlilik ve güvenlik > Mikrofon");

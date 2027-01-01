@@ -226,12 +226,13 @@ fn harmless(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged)
 }
 
-/// `cpal`, Windows'un "erişim reddedildi" yanıtını genel bir hata sayar; kodu metinde durur.
+/// `cpal`, Windows'un "erişim reddedildi" yanıtını (0x80070005) genel bir hata sayar; kodu
+/// metinde onluk sayı olarak durur.
 fn microphone_problem(e: cpal::Error) -> Problem {
     let text = e.to_string();
     match e.kind() {
         ErrorKind::PermissionDenied => Problem::MicrophoneBlocked(text),
-        _ if text.to_uppercase().contains("0X80070005") => Problem::MicrophoneBlocked(text),
+        _ if text.contains("-2147024891") => Problem::MicrophoneBlocked(text),
         ErrorKind::UnsupportedConfig => Problem::UnsupportedFormat,
         _ => Problem::Failed(text),
     }
@@ -246,8 +247,9 @@ mod tests {
         let problem = |kind, text: &str| {
             microphone_problem(cpal::Error::with_message(kind, text.to_string()))
         };
-        let denied = "Erişim engellendi. (0x80070005)";
-        let blocked = Problem::MicrophoneBlocked(denied.into());
+        // `cpal`'ın metni kurduğu yol: Windows'un kodu onluk sayıyla yazılır.
+        let denied = &std::io::Error::from_raw_os_error(0x8007_0005_u32 as i32).to_string();
+        let blocked = Problem::MicrophoneBlocked(denied.clone());
         assert_eq!(problem(ErrorKind::BackendError, denied), blocked);
         assert_eq!(problem(ErrorKind::PermissionDenied, denied), blocked);
         let busy = Problem::Failed("meşgul".into());
