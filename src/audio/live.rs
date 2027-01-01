@@ -5,6 +5,7 @@ use super::devices::{Device, Problem, Setup, pick, pick_monitor};
 use super::shared::{Meters, Shared};
 use super::stream::System;
 use crate::dsp::engine::Params;
+use crate::lang::t;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -131,8 +132,11 @@ impl Pulse {
 /// `cpal`, tarama sırasında bir aygıt kaybolursa hata dönmek yerine çökebiliyor. Çökme
 /// yöneticiyi bitirmesin, sıradan bir hata gibi yeniden denensin.
 fn guard<T>(f: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
-    catch_unwind(AssertUnwindSafe(f))
-        .unwrap_or_else(|_| Err(Problem::Failed("ses sürücüsü yanıt vermedi".into())))
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        Err(Problem::Failed(
+            t("ses sürücüsü yanıt vermedi", "the audio driver did not respond").into(),
+        ))
+    })
 }
 
 impl<B: Backend> Manager<B> {
@@ -349,7 +353,9 @@ impl Live {
 
     pub fn state(&self) -> State {
         if self.thread.as_ref().is_none_or(|t| t.is_finished()) {
-            return State::Waiting(Problem::Failed("ses yöneticisi durdu".into()));
+            return State::Waiting(Problem::Failed(
+                t("ses yöneticisi durdu", "the audio manager stopped").into(),
+            ));
         }
         self.state.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }

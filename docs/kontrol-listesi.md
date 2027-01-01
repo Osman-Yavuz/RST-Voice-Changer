@@ -17,7 +17,10 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Ses diske yazılmaz. Tek ağ bağlantısı GitHub'a son sürüm sorusudur, kapatılabilir | `src/update.rs`; dosyaya yalnızca `src/config.rs` yazar |
 | Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur, 500 rastgele bozulmuş dosya programı düşürmez | `src/config.rs` |
 | Mikrofonun seviyesi, kırpılma ve "duyulmuyor" uyarıları | `src/ui/ear.rs` |
-| İlk açılış yardımı | `src/ui/help.rs` |
+| İlk açılış yardımı, kapatma sorusu | `src/ui/help.rs` |
+| Türkçe ve İngilizce arayüz | `src/lang.rs` |
+| Üçüncü taraf lisans metinleri; eksik kütüphane testte yakalanır | `THIRD-PARTY-LICENSES.md`, `tests/lisanslar.rs` |
+| Dosyanın simgesi ve sürüm bilgisi | `build.rs` |
 | Genel kısayollar; başka programda olan kısayol yazılır, bırakılınca geri verilir | `src/hotkey.rs`, `src/win.rs` |
 | Ayarlar, saatin yanındaki simge, tek kopya, Windows ile başlama, yeni sürüm bildirimi, Hakkında | `src/ui/settings.rs`, `src/ui/app.rs`, `src/win.rs` |
 | Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
@@ -27,7 +30,6 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 | Eksik | Ne zaman |
 | --- | --- |
-| İngilizce, üçüncü taraf lisans metinleri | 3. adım |
 | Gecikmenin p50, p95 ve en yüksek değeri; bugün yalnızca son değer var | Kabloyla ölçümde |
 | Kurulum, kaldırma, güncelleme, yayın hattı, SBOM ve köken belgesi | 4. adım |
 | GitHub'ın iş akışı kilit dosyası; GitHub bunu SHA sabitlemeden güçlü sayıyor | 4. adım |

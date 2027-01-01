@@ -3,6 +3,7 @@
 //! Kaydedilen kısayolu öteki programlar artık göremez. Bu yüzden her programda işe yarayan
 //! tuşlar (Ctrl+C, Alt+F4, AltGr ile yazılan @) kabul edilmez; elle yazılmış dosyada da.
 
+use crate::lang::t;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -47,14 +48,29 @@ impl Hotkey {
         let code = code(key)?;
         let refusal = if (F1..=F24).contains(&code) {
             match code {
-                F4 if alt => Some("Alt+F4 pencere kapatır, kısayol olamaz."),
-                F12 if !(ctrl || alt || shift) => Some("F12 tek başına Windows'a ayrılmıştır."),
+                F4 if alt => Some(t(
+                    "Alt+F4 pencere kapatır, kısayol olamaz.",
+                    "Alt+F4 closes windows, so it can't be a shortcut.",
+                )),
+                F12 if !(ctrl || alt || shift) => Some(t(
+                    "F12 tek başına Windows'a ayrılmıştır.",
+                    "F12 on its own is reserved by Windows.",
+                )),
                 _ => None,
             }
         } else if ctrl && alt {
-            Some("Ctrl+Alt, AltGr demektir; @ gibi işaretleri yazamazdın. F tuşu seç.")
+            Some(t(
+                "Ctrl+Alt, AltGr demektir; @ gibi işaretleri yazamazdın. F tuşu \
+                 seç.",
+                "Ctrl+Alt means AltGr, so you could not type signs like @. \
+                 Choose an F key.",
+            ))
         } else if !(shift && (ctrl || alt)) {
-            Some("Bu tuş başka programlarda da kullanılır. Ctrl+Shift ya da Alt+Shift ekle.")
+            Some(t(
+                "Bu tuş başka programlarda da kullanılır. Ctrl+Shift ya da \
+                 Alt+Shift ekle.",
+                "Other programs use this key too. Add Ctrl+Shift or Alt+Shift.",
+            ))
         } else {
             None
         };

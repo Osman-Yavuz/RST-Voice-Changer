@@ -109,11 +109,11 @@ açılırsa hiçbir ayar yazılmaz.
 - İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç. Üçü tek ekrandadır; ilk ikisini program kendisi işaretler. Ayarlar'daki Hakkında bölümünden yeniden açılır.
 - Mikrofonun seviyesi, seçim kutusunun altındaki çubuktur. Ses kırpılıyorsa ya da mikrofon açıldığından beri hiç konuşma gelmediyse yazıyla söylenir. Yalnızca susan kullanıcı uyarılmaz.
 - "Sustur" mikrofonu ve çıkışı gerçekten kapatır. Pencere "Mikrofon kapalı" sözünü ancak aygıtlar bırakıldıktan sonra yazar. "Sesi aç" denene kadar hiçbir şey mikrofonu yeniden açmaz.
-- "Efekti kapat" sesi kesmez: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
+- "Efekti kapat" sesi kesmez: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir ve sorulur; soru kapatılabilir. Ses kabloya gitmiyorsa sorulmaz.
 - Genel kısayollar oyundayken de susturur ve efekti kapatır. `RegisterHotKey` ile alınır, klavye dinlenmez. Ctrl+C, Alt+F4 ve AltGr ile yazılan işaretler gibi her programda gereken tuşlar kabul edilmez.
 - "Kendimi duy" her açılışta kapalıdır; hoparlörle açılırsa ses çınlar.
 - Mikrofon ya da çıkış çekilirse program bunu yazar ve aygıt geri gelince devam eder.
-- Arayüz Türkçe başlar, İngilizce ilk sürümde vardır.
+- Arayüz Türkçe ve İngilizcedir. Windows Türkçeyse Türkçe, değilse İngilizce açılır; yardımdan ve Ayarlar'dan değiştirilir. İki dilin yazıları kodda yan yanadır (`src/lang.rs`).
 
 ## Güvenlik kararları
 

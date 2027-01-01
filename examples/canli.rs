@@ -28,7 +28,7 @@ fn main() -> Result<(), String> {
     }
     println!();
     for (i, p) in PRESETS.iter().enumerate() {
-        print!("{i}: {}   ", p.name);
+        print!("{i}: {}   ", p.name());
     }
     println!("\n{HELP}\n");
 
@@ -86,7 +86,7 @@ fn main() -> Result<(), String> {
         if matches!(state, State::Running { .. }) {
             println!(
                 "{:<12} mikrofon {} çıkış {} gecikme {:>5.1} ms  kopma {}",
-                if enabled { PRESETS[preset].name } else { "kapalı" },
+                if enabled { PRESETS[preset].name() } else { "kapalı" },
                 bar(meters.input_peak),
                 bar(meters.output_peak),
                 meters.latency_ms,

@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         write(&format!("{OUT}/{}.wav", preset.id), &out)?;
         let average = times.iter().sum::<Duration>() / times.len() as u32;
         let worst = times.iter().max().unwrap();
-        println!("{:12} blok başına {average:>8.1?}, en çok {worst:>8.1?}", preset.name);
+        println!("{:12} blok başına {average:>8.1?}, en çok {worst:>8.1?}", preset.name());
     }
     println!("Sınır 10 ms. Dosyalar: {OUT}");
     Ok(())

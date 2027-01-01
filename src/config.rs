@@ -1,6 +1,7 @@
 //! Ayar dosyası. Sınırlı boyutta okunur, yarıda kesilse de bozulmadan yazılır.
 
 use crate::hotkey::Hotkey;
+use crate::lang::Lang;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::fs;
@@ -24,6 +25,8 @@ pub struct Tune {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Yoksa Windows'un dili.
+    pub language: Option<Lang>,
     /// Seçili sesin `Preset::id` adı.
     pub voice: String,
     pub effect: bool,
@@ -35,6 +38,8 @@ pub struct Config {
     pub close_to_tray: bool,
     /// Açılışta GitHub'a yeni sürüm sorulsun mu?
     pub check_updates: bool,
+    /// Pencere kapanınca program da kapanacaksa önce sorulsun mu?
+    pub warn_close: bool,
     /// Dosyada boş metin, kısayol yok demektir.
     #[serde(with = "shortcut")]
     pub mute_key: Option<Hotkey>,
@@ -53,6 +58,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            language: None,
             voice: "kendi".into(),
             effect: true,
             denoise: true,
@@ -62,6 +68,7 @@ impl Default for Config {
             // Pencereyi kapatan, mikrofonun da kapandığını sanır; açık kalmasını kendisi ister.
             close_to_tray: false,
             check_updates: true,
+            warn_close: true,
             // Ctrl+Alt+F8 EasyPeek'indir.
             mute_key: Some(Hotkey::ctrl_alt_f(9)),
             effect_key: Some(Hotkey::ctrl_alt_f(10)),
@@ -171,6 +178,7 @@ mod tests {
     fn settings_survive_a_restart() {
         let path = folder("kalici").join("alt").join(FILE);
         let mut c = Config { voice: "dev".into(), muted: true, ..Config::default() };
+        c.language = Some(Lang::English);
         c.microphone = Some(r"{0.0.1}.{a\b}".into());
         c.tunes.insert("dev".into(), Tune { pitch: -7.5, formant: 2.0 });
         c.save(&path).unwrap();

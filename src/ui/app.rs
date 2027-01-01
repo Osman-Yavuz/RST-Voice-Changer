@@ -10,6 +10,7 @@ use crate::audio::live::State;
 use crate::config::Config;
 use crate::dsp::engine::Params;
 use crate::hotkey::Hotkey;
+use crate::lang::{say, t};
 use crate::update::{self, Answer};
 use crate::win::Hotkeys;
 use crate::{icon, signal, win};
@@ -82,6 +83,8 @@ impl Inbox {
 
 struct Tray {
     icon: TrayIcon,
+    show: MenuItem,
+    quit: MenuItem,
     mute: MenuItem,
     /// Simgenin şu an gösterdiği; değişmedikçe Windows'a gidilmez.
     shown: Option<(&'static str, bool, usize)>,
@@ -90,9 +93,9 @@ struct Tray {
 impl Tray {
     fn new(inbox: &Inbox, screen: &Screen) -> Option<Tray> {
         let menu = Menu::new();
-        let show = MenuItem::new("Pencereyi göster", true, None);
-        let mute = MenuItem::new("Sustur", true, None);
-        let quit = MenuItem::new("Çık", true, None);
+        let show = MenuItem::new(t("Pencereyi göster", "Show window"), true, None);
+        let mute = MenuItem::new(t("Sustur", "Mute"), true, None);
+        let quit = MenuItem::new(t("Çık", "Quit"), true, None);
         menu.append_items(&[&show, &mute, &quit]).ok()?;
         let ids = [show.id().clone(), mute.id().clone(), quit.id().clone()];
         let to = inbox.clone();
@@ -123,7 +126,7 @@ impl Tray {
             .with_icon(Icon::from_rgba(face(screen, 32), 32, 32).ok()?)
             .build()
             .ok()?;
-        Some(Tray { icon, mute, shown: None })
+        Some(Tray { icon, show, quit, mute, shown: None })
     }
 
     fn sync(&mut self, screen: &Screen) {
@@ -134,7 +137,9 @@ impl Tray {
         self.shown = Some(now);
         let _ = self.icon.set_icon(Icon::from_rgba(face(screen, 32), 32, 32).ok());
         let _ = self.icon.set_tooltip(Some(format!("{TITLE}: {}", now.0)));
-        self.mute.set_text(if now.1 { "Sesi aç" } else { "Sustur" });
+        self.show.set_text(t("Pencereyi göster", "Show window"));
+        self.quit.set_text(t("Çık", "Quit"));
+        self.mute.set_text(if now.1 { t("Sesi aç", "Unmute") } else { t("Sustur", "Mute") });
     }
 }
 
@@ -177,9 +182,19 @@ impl App {
         let mut screen = Screen::from_config(&s.config);
         screen.program.read_only = s.read_only;
         screen.program.notice = s.error.then(|| {
-            let kept =
-                if s.read_only { "" } else { " Eskisi yanında, adında \"bozuk\" yazıyor." };
-            format!("Ayar dosyası okunamadı, varsayılan ayarlar yüklendi.{kept}")
+            let kept = if s.read_only {
+                ""
+            } else {
+                t(
+                    " Eskisi yanında, adında \"bozuk\" yazıyor.",
+                    " The old file is next to it, with \"bozuk\" in its name.",
+                )
+            };
+            say!(
+                "Ayar dosyası okunamadı, varsayılan ayarlar yüklendi.{kept}",
+                "The settings file could not be read, so the defaults were \
+                 loaded.{kept}"
+            )
         });
         if !s.read_only {
             win::refresh_autostart();
@@ -214,8 +229,11 @@ impl App {
         let p = &mut app.screen.program;
         let lost = p.keys.iter().zip(p.taken).find_map(|(k, taken)| k.filter(|_| taken));
         if let (Some(key), None) = (lost, &p.notice) {
-            p.notice = Some(format!(
-                "{key} başka bir programda, burada çalışmıyor. Ayarlar'daki Kısayollar'dan değiştir."
+            p.notice = Some(say!(
+                "{key} başka bir programda, burada çalışmıyor. Ayarlar'daki \
+                 Kısayollar'dan değiştir.",
+                "Another program is using {key}, so it does not work here. \
+                 Change it in Settings, under Shortcuts."
             ));
         }
         app
@@ -246,10 +264,25 @@ impl App {
                     }
                 }
                 Msg::Show => self.show = true,
-                Msg::Quit => self.quit = true,
+                Msg::Quit => self.leave(),
             }
         }
         self.screen.state = self.live.state();
+    }
+
+    /// Çıkmak isteyene, sesinin kesileceği bir kez söylenir; ikinci istek çıkarır.
+    fn leave(&mut self) {
+        if self.screen.program.leaving || !self.screen.leaving_matters() {
+            self.quit = true;
+        } else {
+            self.screen.program.leaving = true;
+            self.show = !win::show_window();
+        }
+    }
+
+    /// Pencere kapanınca program da kapanır mı?
+    fn ends_with_window(&self) -> bool {
+        !self.screen.program.close_to_tray || self.tray.is_none()
     }
 
     /// Susturma sesi, isteneni değil olanı söyler: mikrofon kapanmadan "kapandı" demez.
@@ -319,8 +352,11 @@ impl App {
             return;
         }
         if let Err(e) = self.config.save(&self.path) {
-            self.screen.program.notice =
-                Some(format!("Ayarlar kaydedilemedi: {e} Dosya: {}", self.path.display()));
+            let path = self.path.display();
+            self.screen.program.notice = Some(say!(
+                "Ayarlar kaydedilemedi: {e} Dosya: {path}",
+                "The settings could not be saved: {e} File: {path}"
+            ));
         }
     }
 
@@ -337,6 +373,14 @@ impl App {
                 true
             }
             Ask::OpenReleases => win::open(update::PAGE),
+            Ask::Quit => {
+                self.quit = true;
+                true
+            }
+            Ask::OpenLicences => win::open(concat!(
+                env!("CARGO_PKG_REPOSITORY"),
+                "/blob/main/THIRD-PARTY-LICENSES.md"
+            )),
             Ask::OpenSource => win::open(env!("CARGO_PKG_REPOSITORY")),
             Ask::ReportProblem => win::open(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues")),
             Ask::OpenCableSite => win::open("https://www.vb-cable.com"),
@@ -354,8 +398,11 @@ impl App {
         if !done {
             self.screen.program.notice = Some(
                 match ask {
-                    Ask::Autostart(_) => "Windows başlangıç ayarı değiştirilemedi.",
-                    _ => "Windows bu sayfayı açamadı.",
+                    Ask::Autostart(_) => t(
+                        "Windows başlangıç ayarı değiştirilemedi.",
+                        "The Windows startup setting could not be changed.",
+                    ),
+                    _ => t("Windows bu sayfayı açamadı.", "Windows could not open this page."),
                 }
                 .into(),
             );
@@ -364,10 +411,11 @@ impl App {
 
     fn window_closed(&mut self) {
         self.screen.program.shown = false;
+        self.screen.program.leaving = false;
         self.screen.program.capture = None;
         self.sync();
         self.save();
-        self.quit |= !self.screen.program.close_to_tray || self.tray.is_none();
+        self.quit |= self.ends_with_window();
     }
 }
 
@@ -404,6 +452,12 @@ impl eframe::App for View<'_> {
         app.receive();
         app.show = false;
         app.sync();
+        if !app.quit && app.ends_with_window() && ctx.input(|i| i.viewport().close_requested()) {
+            app.leave();
+            if !app.quit {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+        }
         if app.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }

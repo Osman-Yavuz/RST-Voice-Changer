@@ -6,6 +6,7 @@ use super::live::{Alarm, Backend};
 use super::measure::Recording;
 use super::shared::Shared;
 use crate::dsp::SAMPLE_RATE;
+use crate::lang::t;
 use crate::win::raise_audio_priority;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
@@ -79,10 +80,11 @@ impl Backend for System {
         session.listening = None;
         let Some(output) = output else { return Ok(()) };
         // Eski çıkış henüz kapanmadıysa yönetici az sonra yeniden dener.
-        let mut monitor = session
-            .home
-            .try_recv()
-            .map_err(|_| Problem::Failed("dinleme çıkışı henüz kapanmadı".into()))?;
+        let mut monitor = session.home.try_recv().map_err(|_| {
+            Problem::Failed(
+                t("dinleme çıkışı henüz kapanmadı", "the listening output is still closing").into(),
+            )
+        })?;
         monitor.restart();
         let mut loan = Loan { monitor: Some(monitor), way_home: session.way_home.clone() };
         let stream = speak(output, &alarm, move |out, _| {

@@ -4,6 +4,7 @@ use super::Screen;
 use super::theme::{self, Tone};
 use crate::config::Config;
 use crate::hotkey::Hotkey;
+use crate::lang::{self, Lang, say, t};
 use crate::update::Answer;
 use eframe::egui::{
     self, Align, Button, Checkbox, Event, Frame, Id, Key, Layout, Margin, Modal, Modifiers,
@@ -22,6 +23,8 @@ pub enum Ask {
     OpenSource,
     ReportProblem,
     OpenCableSite,
+    OpenLicences,
+    Quit,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -39,6 +42,11 @@ pub struct Program {
     pub shown: bool,
     /// İlk açılış yardımı ekranda.
     pub help: bool,
+    /// Kapanmadan önceki soru ekranda.
+    pub leaving: bool,
+    pub warn_close: bool,
+    /// Seçilmediyse Windows'un dili.
+    pub language: Option<Lang>,
     tab: Tab,
     pub close_to_tray: bool,
     pub check_updates: bool,
@@ -72,6 +80,9 @@ impl Default for Program {
         Program {
             shown: false,
             help: false,
+            leaving: false,
+            warn_close: c.warn_close,
+            language: c.language,
             tab: Tab::default(),
             close_to_tray: c.close_to_tray,
             check_updates: c.check_updates,
@@ -97,14 +108,14 @@ impl Screen {
     pub(super) fn gear(&mut self, ui: &mut Ui) {
         let size = vec2(42.0, ui.spacing().interact_size.y);
         let r = ui.add(Button::new("").min_size(size));
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Ayarlar"));
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t("Ayarlar", "Settings")));
         let (p, at, ink) = (ui.painter(), r.rect.center(), self.shade.ink);
         for i in 0..8 {
             let way = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
             p.line_segment([at + way * 5.0, at + way * 9.5], Stroke::new(3.5, ink));
         }
         p.circle_stroke(at, 5.5, Stroke::new(3.0, ink));
-        if r.on_hover_text("Ayarlar").clicked() {
+        if r.on_hover_text(t("Ayarlar", "Settings")).clicked() {
             self.program.shown = true;
         }
     }
@@ -115,18 +126,21 @@ impl Screen {
         if let Some(text) = p.notice.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(text);
-                if ui.button("Tamam").clicked() {
+                if ui.button(t("Tamam", "OK")).clicked() {
                     p.notice = None;
                 }
             });
         }
         if let (Some(Answer::Newer([a, b, c])), false) = (p.answer, p.later) {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Yeni sürüm çıktı: {a}.{b}.{c}"));
-                if ui.button("İndirme sayfasını aç").clicked() {
+                ui.label(say!(
+                    "Yeni sürüm çıktı: {a}.{b}.{c}",
+                    "New version available: {a}.{b}.{c}"
+                ));
+                if ui.button(t("İndirme sayfasını aç", "Open download page")).clicked() {
                     p.asks.push(Ask::OpenReleases);
                 }
-                if ui.button("Sonra").clicked() {
+                if ui.button(t("Sonra", "Later")).clicked() {
                     p.later = true;
                 }
             });
@@ -145,19 +159,19 @@ impl Screen {
         let (close, outside) = panel(ui, view, "ayarlar", |ui, wide, high| {
             let close = ui
                 .horizontal(|ui| {
-                    ui.label(RichText::new("Ayarlar").font(theme::display(30.0)));
+                    ui.label(RichText::new(t("Ayarlar", "Settings")).font(theme::display(30.0)));
                     let right = Layout::right_to_left(Align::Center);
-                    ui.with_layout(right, |ui| ui.button("Kapat").clicked()).inner
+                    ui.with_layout(right, |ui| ui.button(t("Kapat", "Close")).clicked()).inner
                 })
                 .inner;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for (tab, name) in [
                     (Tab::Program, "Program"),
-                    (Tab::Keys, "Kısayollar"),
-                    (Tab::Update, "Güncelleme"),
+                    (Tab::Keys, t("Kısayollar", "Shortcuts")),
+                    (Tab::Update, t("Güncelleme", "Updates")),
                     (Tab::Windows, "Windows"),
-                    (Tab::About, "Hakkında"),
+                    (Tab::About, t("Hakkında", "About")),
                 ] {
                     ui.selectable_value(&mut self.program.tab, tab, name);
                 }
@@ -205,12 +219,25 @@ pub(super) fn panel<R>(
     (r.inner, closed)
 }
 
-const KEY_NAMES: [&str; 2] = ["Mikrofonu sustur ya da aç", "Efekti kapat ya da aç"];
+fn key_names() -> [&'static str; 2] {
+    [
+        t("Mikrofonu sustur ya da aç", "Mute or unmute"),
+        t("Efekti kapat ya da aç", "Turn effect on or off"),
+    ]
+}
 
 impl Program {
     fn rows(&mut self, ui: &mut Ui) {
         if self.read_only {
-            note(ui, "Programı yönetici olarak açtın. Güvenlik için hiçbir ayar kaydedilmiyor.");
+            note(
+                ui,
+                t(
+                    "Programı yönetici olarak açtın. Güvenlik için hiçbir ayar \
+                     kaydedilmiyor.",
+                    "You opened the program as administrator. For safety, no \
+                     settings are saved.",
+                ),
+            );
         }
         match self.tab {
             Tab::Program => self.program_tab(ui),
@@ -221,28 +248,62 @@ impl Program {
         }
     }
 
+    /// Her dil kendi adıyla yazar; yanlış dilde kalan da bulur.
+    pub(super) fn languages(&mut self, ui: &mut Ui) {
+        for (lang, name) in [(Lang::English, "English"), (Lang::Turkish, "Türkçe")] {
+            if ui.selectable_label(lang::get() == lang, name).clicked() {
+                self.language = Some(lang);
+                lang::set(lang);
+            }
+        }
+    }
+
     fn program_tab(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Dil / Language");
+            self.languages(ui);
+        });
+        ui.add_space(4.0);
         ui.add_enabled(
             self.tray,
-            Checkbox::new(&mut self.close_to_tray, "Pencereyi kapatınca çalışmaya devam et"),
+            Checkbox::new(
+                &mut self.close_to_tray,
+                t("Pencereyi kapatınca çalışmaya devam et", "Keep running when I close the window"),
+            ),
         )
-        .on_disabled_hover_text("Saatin yanındaki simge kurulamadı.");
+        .on_disabled_hover_text(t(
+            "Saatin yanındaki simge kurulamadı.",
+            "The icon next to the clock could not be added.",
+        ));
         note(
             ui,
-            "Sesin değişmeye, mikrofonun açık kalmaya devam eder. Saatin yanındaki simgeye sağ \
-             tıklayıp susturabilir ya da çıkabilirsin.",
+            t(
+                "Sesin değişmeye, mikrofonun açık kalmaya devam eder. Saatin \
+                 yanındaki simgeye sağ tıklayıp susturabilir ya da \
+                 çıkabilirsin.",
+                "Your voice keeps changing and your microphone stays on. Right- \
+                 click the icon next to the clock to mute or quit.",
+            ),
         );
         let mut auto = self.autostart;
-        let start = Checkbox::new(&mut auto, "Windows açılınca başlat");
+        let start = Checkbox::new(&mut auto, t("Windows açılınca başlat", "Start with Windows"));
         if ui.add_enabled(!self.read_only && self.tray, start).changed() {
             self.asks.push(Ask::Autostart(auto));
         }
         note(
             ui,
-            "Pencere açılmaz, simge saatin yanında durur ve mikrofonun açılır. Susturup \
-             bıraktıysan kapalı kalır.",
+            t(
+                "Pencere açılmaz, simge saatin yanında durur ve mikrofonun \
+                 açılır. Susturup bıraktıysan kapalı kalır.",
+                "No window opens. The icon sits next to the clock and your \
+                 microphone turns on, unless you left it muted.",
+            ),
         );
-        ui.checkbox(&mut self.welcome, "Açılışta melodi çal");
+        ui.checkbox(
+            &mut self.warn_close,
+            t("Sesim kesilecekse kapatırken sor", "Ask before closing if my voice will stop"),
+        );
+        ui.checkbox(&mut self.welcome, t("Açılışta melodi çal", "Play a melody at start"));
     }
 
     /// Üstüne gelince düğmenin kısayolunu söyler.
@@ -255,8 +316,14 @@ impl Program {
 
     fn keys_tab(&mut self, ui: &mut Ui) {
         self.listen(ui);
-        note(ui, "Oyunda ya da başka bir programdayken de çalışır.");
-        for (i, name) in KEY_NAMES.into_iter().enumerate() {
+        note(
+            ui,
+            t(
+                "Oyunda ya da başka bir programdayken de çalışır.",
+                "They also work while you are in a game or another program.",
+            ),
+        );
+        for (i, name) in key_names().into_iter().enumerate() {
             let waiting = self.capture == Some(i);
             // Düğmeler alt alta hizalansın; dar pencerede ad kendi satırına geçer.
             let narrow = ui.available_width() < 430.0;
@@ -270,9 +337,9 @@ impl Program {
                     ui.add_space((left + 210.0 - ui.cursor().left()).max(0.0));
                 }
                 let text = match self.keys[i] {
-                    _ if waiting => "Tuşlara bas".into(),
+                    _ if waiting => t("Tuşlara bas", "Press the keys").into(),
                     Some(k) => k.to_string(),
-                    None => "Seç".into(),
+                    None => t("Seç", "Choose").into(),
                 };
                 let r = ui.add(Button::new(&text).selected(waiting).min_size(vec2(130.0, 38.0)));
                 r.widget_info(|| {
@@ -283,9 +350,10 @@ impl Program {
                     self.refused = None;
                 }
                 if self.keys[i].is_some() && !waiting {
-                    let r = ui.button("Kaldır");
+                    let remove = t("Kaldır", "Remove");
+                    let r = ui.button(remove);
                     r.widget_info(|| {
-                        WidgetInfo::labeled(Role::Button, true, format!("{name}: Kaldır"))
+                        WidgetInfo::labeled(Role::Button, true, format!("{name}: {remove}"))
                     });
                     if r.clicked() {
                         self.keys[i] = None;
@@ -294,17 +362,41 @@ impl Program {
                 }
             });
             if self.taken[i] && self.keys[i].is_some() && !waiting {
-                note(ui, "Bu kısayol başka bir programda, burada çalışmıyor. Başka bir tane seç.");
+                note(
+                    ui,
+                    t(
+                        "Bu kısayol başka bir programda, burada çalışmıyor. Başka \
+                         bir tane seç.",
+                        "Another program is using this shortcut, so it does not \
+                         work here. Choose another one.",
+                    ),
+                );
             }
         }
         if let Some(text) = &self.refused {
             ui.label(text);
         } else if self.capture.is_some() {
-            ui.label("F tuşu tek başına da olur. Harf ve rakamda Ctrl+Shift ya da Alt+Shift kullan. Vazgeçmek için Esc.");
+            ui.label(t(
+                "F tuşu tek başına da olur. Harf ve rakamda Ctrl+Shift ya da \
+                 Alt+Shift kullan. Vazgeçmek için Esc.",
+                "An F key can be used on its own. With letters and digits, add \
+                 Ctrl+Shift or Alt+Shift. Press Esc to cancel.",
+            ));
         }
         ui.add_space(4.0);
-        ui.checkbox(&mut self.key_sound, "Kısayola basınca kısa bir ses duy");
-        note(ui, "Açılınca yükselen, kapanınca alçalan bir ses. Yalnızca sen duyarsın.");
+        ui.checkbox(
+            &mut self.key_sound,
+            t("Kısayola basınca kısa bir ses duy", "Play a short sound when I press a shortcut"),
+        );
+        note(
+            ui,
+            t(
+                "Açılınca yükselen, kapanınca alçalan bir ses. Yalnızca sen \
+                 duyarsın.",
+                "It rises when something turns on and falls when it turns off. Only \
+                 you hear it.",
+            ),
+        );
     }
 
     /// Yeni kısayol için basılan tuşu alır.
@@ -325,8 +417,10 @@ impl Program {
         });
         match pressed {
             Some(Ok(key)) if self.keys[1 - which] == Some(key) => {
-                self.refused =
-                    Some(format!("{key} öteki kısayolda kullanılıyor. Başka bir tane seç."));
+                self.refused = Some(say!(
+                    "{key} öteki kısayolda kullanılıyor. Başka bir tane seç.",
+                    "{key} is already your other shortcut. Choose another one."
+                ));
             }
             Some(Ok(key)) => {
                 self.keys[which] = Some(key);
@@ -338,50 +432,94 @@ impl Program {
     }
 
     fn update_tab(&mut self, ui: &mut Ui) {
-        ui.checkbox(&mut self.check_updates, "Açılışta yeni sürüm var mı diye GitHub'a bak");
+        ui.checkbox(
+            &mut self.check_updates,
+            t(
+                "Açılışta yeni sürüm var mı diye GitHub'a bak",
+                "Check GitHub for a new version at start",
+            ),
+        );
         note(
             ui,
-            "Programın internete tek bağlantısı budur. Hiçbir şey kendiliğinden inmez ve kurulmaz.",
+            t(
+                "Programın internete tek bağlantısı budur. Hiçbir şey \
+                 kendiliğinden inmez ve kurulmaz.",
+                "This is the program's only internet connection. Nothing is \
+                 downloaded or installed on its own.",
+            ),
         );
         ui.label(self.version());
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             let busy = self.checking || self.read_only;
-            self.ask(ui, !busy, "Şimdi bak", Ask::CheckUpdate);
+            self.ask(ui, !busy, t("Şimdi bak", "Check now"), Ask::CheckUpdate);
             if matches!(self.answer, Some(Answer::Newer(_))) {
-                self.ask(ui, !self.read_only, "İndirme sayfasını aç", Ask::OpenReleases);
+                self.ask(
+                    ui,
+                    !self.read_only,
+                    t("İndirme sayfasını aç", "Open download page"),
+                    Ask::OpenReleases,
+                );
             }
         });
     }
 
     fn windows_tab(&mut self, ui: &mut Ui) {
-        ui.label("Programın çalışması için Windows'ta gerekenler");
-        note(ui, "Program bunları değiştirmez, yalnızca sayfalarını açar.");
-        ui.horizontal_wrapped(|ui| {
-            self.ask(ui, true, "Mikrofon izni", Ask::OpenMicrophonePrivacy);
-            self.ask(ui, true, "Ses aygıtları", Ask::OpenSoundSettings);
-        });
-        ui.add_space(14.0);
-        ui.label("Bilgisayarında tutulanlar");
+        ui.label(t(
+            "Programın çalışması için Windows'ta gerekenler",
+            "What the program needs from Windows",
+        ));
         note(
             ui,
-            "Bir ayar dosyası ve yalnızca sen istersen Windows başlangıç kaydı. Sesin hiçbir \
-             yere yazılmaz.",
+            t(
+                "Program bunları değiştirmez, yalnızca sayfalarını açar.",
+                "The program does not change these, it only opens their pages.",
+            ),
         );
-        self.ask(ui, !self.read_only, "Ayar klasörünü aç", Ask::OpenSettingsFolder);
+        ui.horizontal_wrapped(|ui| {
+            self.ask(ui, true, t("Mikrofon izni", "Microphone access"), Ask::OpenMicrophonePrivacy);
+            self.ask(ui, true, t("Ses aygıtları", "Sound devices"), Ask::OpenSoundSettings);
+        });
+        ui.add_space(14.0);
+        ui.label(t("Bilgisayarında tutulanlar", "What is kept on your computer"));
+        note(
+            ui,
+            t(
+                "Bir ayar dosyası ve yalnızca sen istersen Windows başlangıç \
+                 kaydı. Sesin hiçbir yere yazılmaz.",
+                "One settings file and, only if you ask for it, a Windows \
+                 startup entry. Your voice is never written anywhere.",
+            ),
+        );
+        self.ask(
+            ui,
+            !self.read_only,
+            t("Ayar klasörünü aç", "Open settings folder"),
+            Ask::OpenSettingsFolder,
+        );
     }
 
     fn about_tab(&mut self, ui: &mut Ui) {
         ui.label(format!("RST Voice Changer {}", env!("CARGO_PKG_VERSION")));
         note(
             ui,
-            "Ücretsiz ve açık kaynaklı, MIT lisanslı. Sesin bilgisayarından çıkmaz; yapay zekâyla \
-             kimsenin sesi taklit edilmez.",
+            t(
+                "Ücretsiz ve açık kaynaklı, MIT lisanslı. Sesin bilgisayarından \
+                 çıkmaz; yapay zekâyla kimsenin sesi taklit edilmez.",
+                "Free and open source under the MIT licence. Your voice never \
+                 leaves your computer, and no one's voice is imitated with AI.",
+            ),
         );
         ui.horizontal_wrapped(|ui| {
-            self.ask(ui, !self.read_only, "Kaynak kodu", Ask::OpenSource);
-            self.ask(ui, !self.read_only, "Sorun bildir", Ask::ReportProblem);
-            if ui.button("Yardımı göster").clicked() {
+            self.ask(ui, !self.read_only, t("Kaynak kodu", "Source code"), Ask::OpenSource);
+            self.ask(
+                ui,
+                !self.read_only,
+                t("Sorun bildir", "Report a problem"),
+                Ask::ReportProblem,
+            );
+            self.ask(ui, !self.read_only, t("Lisanslar", "Licences"), Ask::OpenLicences);
+            if ui.button(t("Yardımı göster", "Show help")).clicked() {
                 (self.help, self.shown) = (true, false);
             }
         });
@@ -389,8 +527,13 @@ impl Program {
         ui.label("VB-CABLE");
         note(
             ui,
-            "Değişen sesi Discord'a ve oyunlara taşıyan sanal ses kablosu. VB-Audio'nundur; \
-             bağışla desteklenir ve kaynak kodu kapalıdır.",
+            t(
+                "Değişen sesi Discord'a ve oyunlara taşıyan sanal ses kablosu. \
+                 VB-Audio'nundur; bağışla desteklenir ve kaynak kodu kapalıdır.",
+                "The virtual audio cable that carries your changed voice to \
+                 Discord and games. It belongs to VB-Audio, runs on donations, \
+                 and its source code is closed.",
+            ),
         );
         self.ask(ui, !self.read_only, "www.vb-cable.com", Ask::OpenCableSite);
     }
@@ -404,16 +547,26 @@ impl Program {
     fn version(&self) -> String {
         let mine = env!("CARGO_PKG_VERSION");
         match self.answer {
-            _ if self.checking => "GitHub'a bakılıyor…".into(),
-            None => format!("Kullandığın sürüm {mine}"),
-            Some(Answer::Newer([a, b, c])) => format!("{a}.{b}.{c} çıktı, sende {mine} var"),
-            Some(Answer::Current) => format!("En yeni sürümü kullanıyorsun: {mine}"),
+            _ if self.checking => t("GitHub'a bakılıyor…", "Checking GitHub…").into(),
+            None => say!("Kullandığın sürüm {mine}", "You have version {mine}"),
+            Some(Answer::Newer([a, b, c])) => {
+                say!("{a}.{b}.{c} çıktı, sende {mine} var", "{a}.{b}.{c} is out, you have {mine}")
+            }
+            Some(Answer::Current) => {
+                say!("En yeni sürümü kullanıyorsun: {mine}", "You have the latest version: {mine}")
+            }
             Some(Answer::NoRelease) => {
-                format!("GitHub'da henüz yayımlanmış sürüm yok, sende {mine} var")
+                say!(
+                    "GitHub'da henüz yayımlanmış sürüm yok, sende {mine} var",
+                    "There is no release on GitHub yet, you have {mine}"
+                )
             }
-            Some(Answer::Failed) => {
-                "GitHub'a ulaşılamadı. Bağlantını denetleyip yeniden bak.".into()
-            }
+            Some(Answer::Failed) => t(
+                "GitHub'a ulaşılamadı. Bağlantını denetleyip yeniden bak.",
+                "GitHub could not be reached. Check your connection and try \
+                 again.",
+            )
+            .into(),
         }
     }
 }
@@ -461,6 +614,7 @@ mod tests {
             ("Windows", "Ayar klasörünü aç", Ask::OpenSettingsFolder),
             ("Hakkında", "Kaynak kodu", Ask::OpenSource),
             ("Hakkında", "Sorun bildir", Ask::ReportProblem),
+            ("Hakkında", "Lisanslar", Ask::OpenLicences),
             ("Hakkında", "www.vb-cable.com", Ask::OpenCableSite),
         ] {
             click(&mut h, tab);
@@ -558,19 +712,31 @@ mod tests {
     #[test]
     fn settings_fit_in_narrow_windows() {
         for (w, height) in [(380.0, 420.0), (400.0, 780.0), (860.0, 560.0)] {
-            let mut h = window_of(vec2(w, height), open());
-            for (tab, label) in [
-                ("Program", "Windows açılınca başlat"),
-                ("Kısayollar", "Mikrofonu sustur ya da aç: Kaldır"),
-                ("Güncelleme", "Açılışta yeni sürüm var mı diye GitHub'a bak"),
-                ("Windows", "Ses aygıtları"),
-                ("Hakkında", "Sorun bildir"),
-            ] {
-                click(&mut h, tab);
-                for name in ["Kapat", tab, label] {
-                    let r = h.get_by_label(name).rect();
-                    let inside = r.left() >= 0.0 && r.right() <= w && r.top() >= 0.0;
-                    assert!(inside, "{w}x{height} {name}: {r:?}");
+            for lang in [Lang::Turkish, Lang::English] {
+                lang::set(lang);
+                let mut h = window_of(vec2(w, height), open());
+                for (tab, label) in [
+                    ("Program", t("Windows açılınca başlat", "Start with Windows")),
+                    (
+                        t("Kısayollar", "Shortcuts"),
+                        t("Mikrofonu sustur ya da aç: Kaldır", "Mute or unmute: Remove"),
+                    ),
+                    (
+                        t("Güncelleme", "Updates"),
+                        t(
+                            "Açılışta yeni sürüm var mı diye GitHub'a bak",
+                            "Check GitHub for a new version at start",
+                        ),
+                    ),
+                    ("Windows", t("Ses aygıtları", "Sound devices")),
+                    (t("Hakkında", "About"), t("Sorun bildir", "Report a problem")),
+                ] {
+                    click(&mut h, tab);
+                    for name in [t("Kapat", "Close"), tab, label] {
+                        let r = h.get_by_label(name).rect();
+                        let inside = r.left() >= 0.0 && r.right() <= w && r.top() >= 0.0;
+                        assert!(inside, "{w}x{height} {name}: {r:?}");
+                    }
                 }
             }
         }

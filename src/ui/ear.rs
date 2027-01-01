@@ -1,6 +1,8 @@
 //! Mikrofonun seviyesi ve ondan çıkan öğüt. Sessiz duran kullanıcı uyarılmaz: "duyulmuyor"
 //! sözü yalnızca mikrofon açıldığından beri hiç konuşma gelmediyse söylenir.
 
+use crate::lang::t;
+
 /// Tepe bu değere varınca mikrofon sesi kırpıyor demektir.
 const CLIPPED: f32 = 0.985;
 /// Konuşma sayılan en düşük tepe, yaklaşık -30 dB. Oda gürültüsü altında kalır.
@@ -21,11 +23,18 @@ pub enum Advice {
 impl Advice {
     pub fn text(self) -> &'static str {
         match self {
-            Advice::TooLoud => "Sesin patlıyor. Mikrofonun sesini Windows'tan kıs ya da uzaklaş.",
-            Advice::Unheard => {
-                "Sesin duyulmuyor ya da çok kısık. Konuşunca çubuk oynamıyorsa başka bir \
-                 mikrofon seç."
-            }
+            Advice::TooLoud => t(
+                "Sesin patlıyor. Mikrofonun sesini Windows'tan kıs ya da \
+                 uzaklaş.",
+                "You are too loud and the sound is breaking up. Lower the \
+                 microphone in Windows or move away from it.",
+            ),
+            Advice::Unheard => t(
+                "Sesin duyulmuyor ya da çok kısık. Konuşunca çubuk \
+                 oynamıyorsa başka bir mikrofon seç.",
+                "You can't be heard, or you are very quiet. If the bar \
+                 doesn't move when you talk, choose another microphone.",
+            ),
         }
     }
 }

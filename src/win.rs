@@ -2,10 +2,12 @@
 #![allow(unsafe_code)]
 
 use crate::hotkey::Hotkey;
+use crate::lang::Lang;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::sync_channel;
 use std::thread::JoinHandle;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT};
 use windows_sys::Win32::Security::*;
@@ -52,6 +54,13 @@ pub fn run_as_admin() -> bool {
         CloseHandle(token);
         ok == 0 || kind == TokenElevationTypeFull
     }
+}
+
+/// Windows Türkçeyse Türkçe, değilse İngilizce.
+pub fn language() -> Lang {
+    // GÜVENLİK: girdisi ve hatası olmayan bir sorgudur. Alt on bit dilin kendisidir.
+    let id = unsafe { GetUserDefaultUILanguage() } & 0x3FF;
+    if id == 0x1F { Lang::Turkish } else { Lang::English }
 }
 
 pub fn message(text: &str) {

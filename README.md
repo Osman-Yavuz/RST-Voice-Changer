@@ -12,4 +12,4 @@ Açık bildirme yolu ve resmi indirme yeri: [SECURITY.md](SECURITY.md)
 
 ## Lisans
 
-[MIT](LICENSE)
+[MIT](LICENSE). Kullanılan kütüphaneler: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)

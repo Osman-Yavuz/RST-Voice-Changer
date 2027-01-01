@@ -15,6 +15,7 @@ use crate::config::{Config, Tune};
 use crate::dsp::effects::Effect;
 use crate::dsp::engine::Params;
 use crate::dsp::psola::Pitch;
+use crate::lang::{say, t};
 use crate::presets::{PRESETS, Preset};
 use crate::win::TITLE;
 pub use app::{Start, run};
@@ -49,14 +50,14 @@ fn pitch_range(p: &Preset) -> RangeInclusive<f32> {
 /// Menüde adın altında yazan tarif.
 fn says(id: &str) -> &'static str {
     match id {
-        "kalin" => "Tok ve derin",
-        "ince" => "Tiz ve hafif",
-        "dev" => "Çok kalın, kocaman",
-        "sincap" => "Çok ince, çizgi film gibi",
-        "robot" => "Tek perdede, makine gibi",
-        "telsiz" => "Telsizden gelir gibi",
-        "magara" => "Derinden ve yankılı",
-        _ => "Değişmeden gider",
+        "kalin" => t("Tok ve derin", "Full and deep"),
+        "ince" => t("Tiz ve hafif", "Light and high"),
+        "dev" => t("Çok kalın, kocaman", "Very deep and huge"),
+        "sincap" => t("Çok ince, çizgi film gibi", "Very high, like a cartoon"),
+        "robot" => t("Tek perdede, makine gibi", "One flat note, like a machine"),
+        "telsiz" => t("Telsizden gelir gibi", "Like a walkie-talkie"),
+        "magara" => t("Derinden ve yankılı", "Distant, with an echo"),
+        _ => t("Değişmeden gider", "Sent as it is"),
     }
 }
 
@@ -133,6 +134,8 @@ impl Screen {
         screen.shade = screen.goal();
         screen.program.close_to_tray = c.close_to_tray;
         screen.program.check_updates = c.check_updates;
+        screen.program.warn_close = c.warn_close;
+        screen.program.language = c.language;
         screen.program.keys = [c.mute_key, c.effect_key];
         screen.program.key_sound = c.key_sound;
         screen.program.welcome = c.welcome;
@@ -151,6 +154,8 @@ impl Screen {
             muted: self.setup.muted,
             close_to_tray: self.program.close_to_tray,
             check_updates: self.program.check_updates,
+            warn_close: self.program.warn_close,
+            language: self.program.language,
             mute_key: self.program.keys[0],
             effect_key: self.program.keys[1],
             key_sound: self.program.key_sound,
@@ -194,11 +199,13 @@ impl Screen {
 
     fn headline(&self) -> &'static str {
         match self.state {
-            State::Starting => "Ses açılıyor",
-            State::Waiting(_) => "Ses gitmiyor",
-            State::Muted => "Mikrofon kapalı",
-            State::Running { .. } if self.changing() => "Sesin değişiyor",
-            State::Running { .. } => "Kendi sesin gidiyor",
+            State::Starting => t("Ses açılıyor", "Starting the sound"),
+            State::Waiting(_) => t("Ses gitmiyor", "No sound is going out"),
+            State::Muted => t("Mikrofon kapalı", "Microphone is off"),
+            State::Running { .. } if self.changing() => {
+                t("Sesin değişiyor", "Your voice is changing")
+            }
+            State::Running { .. } => t("Kendi sesin gidiyor", "Your own voice is going out"),
         }
     }
 
@@ -298,17 +305,27 @@ impl Screen {
     }
 
     fn choices(&mut self, ui: &mut Ui, each: f32) {
-        let rect = choose(ui, "Mikrofon", &self.devices, true, &mut self.setup.microphone, each);
+        let rect = choose(
+            ui,
+            t("Mikrofon", "Microphone"),
+            &self.devices,
+            true,
+            &mut self.setup.microphone,
+            each,
+        );
         if matches!(self.state, State::Running { .. }) {
             level_bar(ui, rect, self.shade, self.ear.level);
         }
-        choose(ui, "Çıkış", &self.devices, false, &mut self.setup.output, each);
+        choose(ui, t("Çıkış", "Output"), &self.devices, false, &mut self.setup.output, each);
     }
 
     fn switches(&mut self, ui: &mut Ui) {
-        ui.add(Checkbox::new(&mut self.denoise, "Gürültüyü azalt"));
-        ui.add(Checkbox::new(&mut self.setup.monitor, "Kendimi duy"))
-            .on_hover_text("Kulaklık tak; hoparlörde ses çınlar.");
+        ui.add(Checkbox::new(&mut self.denoise, t("Gürültüyü azalt", "Reduce noise")));
+        ui.add(Checkbox::new(&mut self.setup.monitor, t("Kendimi duy", "Hear myself")))
+            .on_hover_text(t(
+                "Kulaklık tak; hoparlörde ses çınlar.",
+                "Use headphones; speakers will cause feedback.",
+            ));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.gear(ui));
     }
 
@@ -374,10 +391,14 @@ impl Screen {
         if let State::Waiting(problem) = &self.state {
             ui.label(problem.text());
             let fix = match problem {
-                Problem::MicrophoneBlocked(_) => {
-                    Some(("Mikrofon iznini aç", Ask::OpenMicrophonePrivacy))
-                }
-                Problem::NoCable => Some(("VB-CABLE'ın sitesini aç", Ask::OpenCableSite)),
+                Problem::MicrophoneBlocked(_) => Some((
+                    t("Mikrofon iznini aç", "Allow the microphone"),
+                    Ask::OpenMicrophonePrivacy,
+                )),
+                Problem::NoCable => Some((
+                    t("VB-CABLE'ın sitesini aç", "Open the VB-CABLE site"),
+                    Ask::OpenCableSite,
+                )),
                 _ => None,
             };
             if let Some((name, ask)) = fix
@@ -387,7 +408,7 @@ impl Screen {
             }
         }
         if self.state == State::Muted {
-            ui.label("Karşı taraf seni duymuyor.");
+            ui.label(t("Karşı taraf seni duymuyor.", "The others can't hear you."));
         }
         ui.add_space(8.0);
         self.sliders(ui, wide, view.y < 620.0);
@@ -405,7 +426,7 @@ impl Screen {
             // İpucunun yerini alır; yukarıda çıksaydı düğmeler farenin altından kayardı.
             ui.add_space(4.0);
             ui.label(advice.text());
-            if ui.button("Windows ses ayarını aç").clicked() {
+            if ui.button(t("Windows ses ayarını aç", "Open Windows sound settings")).clicked() {
                 self.program.asks.push(Ask::OpenSoundSettings);
             }
         } else if !hint.is_empty() {
@@ -417,7 +438,7 @@ impl Screen {
     /// Mikrofonu kapatır ve açar.
     fn mute(&mut self, ui: &mut Ui) {
         let muted = &mut self.setup.muted;
-        let text = if *muted { "Sesi aç" } else { "Sustur" };
+        let text = if *muted { t("Sesi aç", "Unmute") } else { t("Sustur", "Mute") };
         let button = Button::new(RichText::new(text).size(18.0).color(self.shade.back))
             .fill(self.shade.ink)
             .stroke(egui::Stroke::NONE)
@@ -429,7 +450,11 @@ impl Screen {
 
     /// Efekt kapalıyken ses değişmeden gitmeye devam eder.
     fn bypass(&mut self, ui: &mut Ui) {
-        let text = if self.on { "Efekti kapat" } else { "Efekti aç" };
+        let text = if self.on {
+            t("Efekti kapat", "Turn effect off")
+        } else {
+            t("Efekti aç", "Turn effect on")
+        };
         let button = ui.add(Button::new(text).min_size(vec2(0.0, SWITCH.y)));
         if self.program.hint(button, 1).clicked() {
             self.on = !self.on;
@@ -441,26 +466,46 @@ impl Screen {
         let start = preset_tune(&PRESETS[self.voice]);
         let changed = self.tunes[self.voice] != start;
         if changed
-            && ui.add(Button::new("İlk hâline döndür").min_size(vec2(0.0, SWITCH.y))).clicked()
+            && ui
+                .add(Button::new(t("İlk hâline döndür", "Reset")).min_size(vec2(0.0, SWITCH.y)))
+                .clicked()
         {
             self.tunes[self.voice] = start;
         }
     }
 
-    fn hint(&self) -> String {
-        let cable = match &self.setup.output {
+    fn to_cable(&self) -> bool {
+        match &self.setup.output {
             None => true,
             Some(id) => self.devices.iter().any(|d| d.cable && d.id == *id),
-        };
+        }
+    }
+
+    /// Program kapanınca karşıda bunu fark edecek biri var mı?
+    fn leaving_matters(&self) -> bool {
+        let open = matches!(self.state, State::Running { .. } | State::Muted);
+        self.program.warn_close && self.to_cable() && open
+    }
+
+    fn hint(&self) -> String {
         let State::Running { monitor, .. } = &self.state else { return String::new() };
         let text = if self.setup.monitor && monitor.is_none() {
-            "Seni dinletecek bir kulaklık bulunamadı."
-        } else if cable {
-            "Discord'da mikrofon olarak CABLE Output'u seç."
+            t("Seni dinletecek bir kulaklık bulunamadı.", "No headphones found to play your voice.")
+        } else if self.to_cable() {
+            t(
+                "Discord'da mikrofon olarak CABLE Output'u seç.",
+                "In Discord, choose CABLE Output as your microphone.",
+            )
         } else {
-            "Ses yalnızca bu aygıttan duyulur, Discord'a gitmez."
+            t(
+                "Ses yalnızca bu aygıttan duyulur, Discord'a gitmez.",
+                "The sound only plays on this device, it does not reach \
+                 Discord.",
+            )
         };
-        format!("{text} Gecikme {:.0} ms.", self.meters.latency_ms)
+        let ms = self.meters.latency_ms;
+        let late = say!("Gecikme {ms:.0} ms.", "Delay {ms:.0} ms.");
+        format!("{text} {late}")
     }
 
     fn sliders(&mut self, ui: &mut Ui, wide: bool, low: bool) {
@@ -472,8 +517,24 @@ impl Screen {
         let side = full > 340.0 && (if wide { low } else { full > 440.0 });
         let each = if side { (full - gap) / 2.0 } else { full.min(440.0) };
         let mut add = |ui: &mut Ui| {
-            slider(ui, tone, each, "Perde", &mut tune.pitch, pitch.clone(), ("kalın", "ince"));
-            slider(ui, tone, each, "Karakter", &mut tune.formant, FORMANT, ("iri", "ufak"));
+            slider(
+                ui,
+                tone,
+                each,
+                t("Perde", "Pitch"),
+                &mut tune.pitch,
+                pitch.clone(),
+                (t("kalın", "lower"), t("ince", "higher")),
+            );
+            slider(
+                ui,
+                tone,
+                each,
+                t("Karakter", "Character"),
+                &mut tune.formant,
+                FORMANT,
+                (t("iri", "bigger"), t("ufak", "smaller")),
+            );
         };
         if side {
             ui.horizontal(|ui| {
@@ -491,13 +552,13 @@ impl Screen {
         // Uzun adlar da tek satırda kalır.
         let text = (view.y * 0.085)
             .clamp(32.0, 56.0)
-            .min((wide - 92.0) / preset.name.chars().count() as f32 * 1.75);
+            .min((wide - 92.0) / preset.name().chars().count() as f32 * 1.75);
         let tall = (view.y * 0.125).clamp(60.0, 88.0);
         let (rect, r) = ui.allocate_exact_size(vec2(wide, tall), Sense::click());
         let r = r.on_hover_cursor(CursorIcon::PointingHand);
         r.widget_info(|| WidgetInfo {
-            current_text_value: Some(preset.name.into()),
-            ..WidgetInfo::labeled(Role::ComboBox, true, "Ses")
+            current_text_value: Some(preset.name().into()),
+            ..WidgetInfo::labeled(Role::ComboBox, true, t("Ses", "Voice"))
         });
         let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r));
         let (p, tone) = (ui.painter(), self.shade);
@@ -506,7 +567,7 @@ impl Screen {
         let stroke = Stroke::new(if r.has_focus() { 3.0 } else { 1.5 }, tone.mix(line));
         p.rect(rect, 16.0, tone.mix(fill), stroke, egui::StrokeKind::Inside);
         let at = pos2(rect.left() + 20.0, rect.center().y - text * 0.05);
-        p.text(at, Align2::LEFT_CENTER, preset.name, theme::display(text), tone.ink);
+        p.text(at, Align2::LEFT_CENTER, preset.name(), theme::display(text), tone.ink);
         // Açıkken yukarı, kapalıyken aşağı bakan ok.
         let (at, up) = (pos2(rect.right() - 36.0, rect.center().y), if open { -5.0 } else { 5.0 });
         let arrow = [at + vec2(-11.0, -up), at + vec2(0.0, up), at + vec2(11.0, -up)];
@@ -540,7 +601,7 @@ impl Screen {
         let tone = theme::tone(preset.id);
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
         let r = r.on_hover_cursor(CursorIcon::PointingHand);
-        r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, preset.name));
+        r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, preset.name()));
         if chosen && fresh {
             // Ok tuşları seçili sesten başlar.
             r.request_focus();
@@ -566,7 +627,7 @@ impl Screen {
         let write = |y: f32, side: Align2, text: &str, size: f32| {
             p.text(pos2(x, rect.center().y + y), side, text, FontId::proportional(size), tone.ink);
         };
-        write(3.0, Align2::LEFT_BOTTOM, preset.name, 18.0);
+        write(3.0, Align2::LEFT_BOTTOM, preset.name(), 18.0);
         write(2.0, Align2::LEFT_TOP, says(preset.id), 14.0);
         if chosen {
             let at = pos2(rect.right() - 32.0, rect.center().y);
@@ -643,12 +704,12 @@ fn slider(
 fn amount(value: f32, low: &str, high: &str) -> String {
     let size = value.abs();
     if size < 0.25 {
-        return "değişmiyor".into();
+        return t("değişmiyor", "no change").into();
     }
     let size = if size.fract() == 0.0 {
         format!("{size:.0}")
     } else {
-        format!("{size:.1}").replace('.', ",")
+        format!("{size:.1}").replace('.', t(",", "."))
     };
     format!("{size} {}", if value < 0.0 { low } else { high })
 }
@@ -665,12 +726,18 @@ fn choose(
     let usable = || all.iter().filter(|d| d.input == input && !(input && d.cable));
     let auto = match devices::pick(all, &Setup::default()) {
         Ok((microphone, output)) => if input { &microphone.name } else { &output.name }.clone(),
-        Err(_) if input => usable().find(|d| d.default).map_or("Yok", |d| &d.name).into(),
-        Err(_) => "VB-CABLE yok".into(),
+        Err(_) if input => {
+            usable().find(|d| d.default).map_or(t("Yok", "None"), |d| &d.name).into()
+        }
+        Err(_) => t("VB-CABLE yok", "No VB-CABLE").into(),
     };
     let text = match pick {
         None => auto.clone(),
-        Some(id) => all.iter().find(|d| d.id == *id).map_or("Takılı değil", |d| &d.name).into(),
+        Some(id) => all
+            .iter()
+            .find(|d| d.id == *id)
+            .map_or(t("Takılı değil", "Not connected"), |d| &d.name)
+            .into(),
     };
     ui.allocate_ui_with_layout(vec2(wide, 38.0), Layout::left_to_right(Align::Center), |ui| {
         ui.set_width(wide);
@@ -682,7 +749,11 @@ fn choose(
             .truncate()
             .show_ui(ui, |ui| {
                 theme::on(ui, Tone { back: ui.visuals().window_fill, ink: theme::tone("").ink });
-                ui.selectable_value(pick, None, format!("Kendiliğinden ({auto})"));
+                ui.selectable_value(
+                    pick,
+                    None,
+                    say!("Kendiliğinden ({auto})", "Automatic ({auto})"),
+                );
                 for d in usable() {
                     ui.selectable_value(pick, Some(d.id.clone()), &d.name);
                 }
@@ -717,7 +788,9 @@ pub fn page(ui: &mut Ui, screen: &mut Screen) {
             ui.spacing_mut().item_spacing.y = 10.0;
             screen.show(ui, view);
         });
-        if screen.program.help {
+        if screen.program.leaving {
+            screen.leave(ui, view);
+        } else if screen.program.help {
             screen.help(ui, view);
         } else {
             screen.settings(ui, view);
@@ -735,9 +808,10 @@ pub mod preview {
 mod tests {
     use super::*;
     use crate::hotkey::Hotkey;
+    use crate::lang::{self, Lang};
     use eframe::egui::Key;
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
 
     pub(super) fn running() -> State {
         State::Running {
@@ -846,7 +920,10 @@ mod tests {
     #[test]
     fn everything_fits_at_every_size() {
         let problem = State::Waiting(Problem::MicrophoneBlocked("os error 5".into()));
-        for (w, height) in SIZES {
+        for (lang, (w, height)) in
+            [Lang::Turkish, Lang::English].into_iter().flat_map(|l| SIZES.map(|s| (l, s)))
+        {
+            lang::set(lang);
             for (voice, state) in [(0, running()), (3, running()), (7, problem.clone())] {
                 let mut h =
                     window_of(vec2(w, height), Screen { voice, state, ..Default::default() });
@@ -854,13 +931,13 @@ mod tests {
                 h.run_steps(20);
                 let mut seen: Vec<(String, Rect)> = Vec::new();
                 for name in [
-                    "Ses",
-                    "Sustur",
-                    "Efekti kapat",
-                    "İlk hâline döndür",
-                    "Gürültüyü azalt",
-                    "Kendimi duy",
-                    "Ayarlar",
+                    t("Ses", "Voice"),
+                    t("Sustur", "Mute"),
+                    t("Efekti kapat", "Turn effect off"),
+                    t("İlk hâline döndür", "Reset"),
+                    t("Gürültüyü azalt", "Reduce noise"),
+                    t("Kendimi duy", "Hear myself"),
+                    t("Ayarlar", "Settings"),
                 ] {
                     seen.push((name.into(), h.get_by_label(name).rect()));
                 }
@@ -875,14 +952,77 @@ mod tests {
         }
     }
 
+    /// İngilizce pencerenin hiçbir köşesinde Türkçe yazı kalmaz.
+    #[test]
+    fn no_turkish_is_left_in_english() {
+        fn check(h: &Harness<'static, Screen>, place: &str) {
+            let nodes = h.query_all_by(|n| n.label().is_some() || n.value().is_some());
+            let words = nodes.flat_map(|n| {
+                let n = n.accesskit_node();
+                [n.label(), n.value()].into_iter().flatten().collect::<Vec<_>>()
+            });
+            let mut count = 0;
+            for text in words.filter(|t| t != "Türkçe" && t != "Dil / Language") {
+                count += 1;
+                let turkish = text.chars().any(|c| "çğıöşüÇĞİÖŞÜâ".contains(c));
+                assert!(!turkish, "{place}: {text}");
+            }
+            assert!(count > 5, "{place}: yalnızca {count} yazı okundu");
+        }
+        lang::set(Lang::English);
+        for problem in [
+            Problem::NoMicrophone,
+            Problem::NoCable,
+            Problem::MicrophoneMissing,
+            Problem::OutputMissing,
+            Problem::MicrophoneBlocked("x".into()),
+            Problem::UnsupportedFormat,
+            Problem::Silent("x".into()),
+            Problem::Failed("x".into()),
+        ] {
+            check(
+                &window(Screen { state: State::Waiting(problem), ..Default::default() }),
+                "sorun",
+            );
+        }
+        for state in [State::Starting, State::Muted, running()] {
+            let mut s = Screen { voice: 3, state, ..Default::default() };
+            s.tunes[3].pitch = 2.5;
+            s.program.answer = Some(crate::update::Answer::Newer([9, 0, 0]));
+            let mut h = window(s);
+            check(&h, "pencere");
+            click(&mut h, "Voice");
+            check(&h, "menü");
+            h.key_press(Key::Escape);
+            h.run_steps(20);
+            h.state_mut().program.help = true;
+            h.run_steps(20);
+            check(&h, "yardım");
+            h.state_mut().program.leaving = true;
+            h.run_steps(20);
+            check(&h, "kapanış");
+            (h.state_mut().program.leaving, h.state_mut().program.help) = (false, false);
+            h.run_steps(20);
+            click(&mut h, "Settings");
+            for tab in ["Program", "Shortcuts", "Updates", "Windows", "About"] {
+                click(&mut h, tab);
+                check(&h, tab);
+            }
+        }
+    }
+
     /// Olağan boylarda hiçbir şey kaydırmadan görünür.
     #[test]
     fn nothing_scrolls_at_usual_sizes() {
         for (w, height) in [(1180.0, 760.0), (1000.0, 540.0), (700.0, 860.0), (1900.0, 1000.0)] {
-            let h = window_of(vec2(w, height), Screen { state: running(), ..Default::default() });
-            let low = h.get_by_label_contains("Gecikme").rect().bottom();
-            // Deneme penceresinin 8 noktalık kendi kenarı vardır.
-            assert!(low <= height - 8.0, "{w}x{height}: yazılar {low} noktasında bitiyor");
+            for lang in [Lang::Turkish, Lang::English] {
+                lang::set(lang);
+                let screen = Screen { state: running(), ..Default::default() };
+                let h = window_of(vec2(w, height), screen);
+                let low = h.get_by_label_contains(t("Gecikme", "Delay")).rect().bottom();
+                // Deneme penceresinin 8 noktalık kendi kenarı vardır.
+                assert!(low <= height - 8.0, "{w}x{height}: yazılar {low} noktasında bitiyor");
+            }
         }
     }
 
@@ -928,7 +1068,7 @@ mod tests {
                 h.get_by_label("Ses").scroll_to_me();
                 h.run_steps(20);
                 click(&mut h, "Ses");
-                let r = h.get_by_role_and_label(ROW, PRESETS[voice].name).rect();
+                let r = h.get_by_role_and_label(ROW, PRESETS[voice].name()).rect();
                 let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(w, height));
                 assert!(inside.contains_rect(r), "{w}x{height} {voice}: {r:?}");
             }

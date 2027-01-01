@@ -1,5 +1,6 @@
 //! Hangi mikrofonun ve hangi çıkışın kullanılacağı.
 
+use crate::lang::{say, t};
 use cpal::traits::{DeviceTrait, HostTrait};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,31 +45,62 @@ impl Problem {
     /// Ne olduğu ve ne yapılacağı.
     pub fn text(&self) -> String {
         match self {
-            Problem::NoMicrophone => "Kullanılabilir mikrofon bulunamadı. Bir mikrofon tak; \
-                VB-CABLE'ın \"CABLE Output\" ucu mikrofon olarak seçilemez."
-                .into(),
-            Problem::NoCable => "VB-CABLE bulunamadı. Değişen sesin Discord'a ve oyunlara \
-                ulaşması için kurulu olmalı; yeni kurduysan bilgisayarı yeniden başlat."
-                .into(),
-            Problem::MicrophoneMissing => {
-                "Seçtiğin mikrofon takılı değil. Tak ya da başka bir mikrofon seç.".into()
-            }
-            Problem::OutputMissing => {
-                "Seçtiğin çıkış bulunamadı. Tak ya da başka bir çıkış seç.".into()
-            }
-            Problem::MicrophoneBlocked(detail) => format!(
-                "Windows mikrofonu açmadı. Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünde \
-                 masaüstü uygulamalarına izin ver. ({detail})"
+            Problem::NoMicrophone => t(
+                "Kullanılabilir mikrofon bulunamadı. Bir mikrofon tak; VB- \
+                 CABLE'ın \"CABLE Output\" ucu mikrofon olarak seçilemez.",
+                "No usable microphone found. Connect one; VB-CABLE's \"CABLE \
+                 Output\" end can't be used as the microphone here.",
+            )
+            .into(),
+            Problem::NoCable => t(
+                "VB-CABLE bulunamadı. Değişen sesin Discord'a ve oyunlara \
+                 ulaşması için kurulu olmalı; yeni kurduysan bilgisayarı \
+                 yeniden başlat.",
+                "VB-CABLE was not found. It must be installed for your changed \
+                 voice to reach Discord and games. If you just installed it, \
+                 restart the computer.",
+            )
+            .into(),
+            Problem::MicrophoneMissing => t(
+                "Seçtiğin mikrofon takılı değil. Tak ya da başka bir \
+                 mikrofon seç.",
+                "The microphone you chose is not connected. Connect it or \
+                 choose another one.",
+            )
+            .into(),
+            Problem::OutputMissing => t(
+                "Seçtiğin çıkış bulunamadı. Tak ya da başka bir çıkış seç.",
+                "The output you chose was not found. Connect it or choose \
+                 another one.",
+            )
+            .into(),
+            Problem::MicrophoneBlocked(detail) => say!(
+                "Windows mikrofonu açmadı. Ayarlar > Gizlilik ve güvenlik > \
+                 Mikrofon bölümünde masaüstü uygulamalarına izin ver. \
+                 ({detail})",
+                "Windows did not open the microphone. Allow desktop apps \
+                 under Settings > Privacy & security > Microphone. \
+                 ({detail})"
             ),
-            Problem::UnsupportedFormat => "Bu mikrofonun ses biçimi desteklenmiyor. Windows'un \
-                ses ayarlarından biçimini değiştir ya da başka bir mikrofon seç."
-                .into(),
-            Problem::Silent(name) => format!(
-                "\"{name}\" açıldı ama çalışmıyor, yeniden deneniyor. Çıkarıp tak ya da başka \
-                 bir aygıt seç."
+            Problem::UnsupportedFormat => t(
+                "Bu mikrofonun ses biçimi desteklenmiyor. Windows'un ses \
+                 ayarlarından biçimini değiştir ya da başka bir mikrofon seç.",
+                "This microphone's audio format is not supported. Change its \
+                 format in Windows sound settings or choose another microphone.",
+            )
+            .into(),
+            Problem::Silent(name) => say!(
+                "\"{name}\" açıldı ama çalışmıyor, yeniden deneniyor. \
+                 Çıkarıp tak ya da başka bir aygıt seç.",
+                "\"{name}\" opened but is not working, trying again. Unplug \
+                 it and plug it back in, or choose another device."
             ),
             Problem::Failed(detail) => {
-                format!("Ses aygıtı açılamadı, yeniden denenecek. ({detail})")
+                say!(
+                    "Ses aygıtı açılamadı, yeniden denenecek. ({detail})",
+                    "The audio device could not be opened, it will be tried \
+                     again. ({detail})"
+                )
             }
         }
     }

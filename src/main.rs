@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use rst_voice_changer::config::{self, Config};
-use rst_voice_changer::{ui, win};
+use rst_voice_changer::{lang, ui, win};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -16,6 +16,7 @@ fn main() -> ExitCode {
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
     let path = config::location(exe.parent().unwrap_or(&exe), appdata.as_deref());
     let (config, error) = Config::load(&path);
+    lang::set(config.language.unwrap_or_else(win::language));
     let error = error.is_some();
     if error && !read_only {
         config::set_aside(&path);
@@ -25,9 +26,11 @@ fn main() -> ExitCode {
     match ui::run(ui::Start { config, path, error, hidden, read_only }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            win::message(&format!(
-                "Pencere açılamadı. Ekran kartı sürücünü güncelle ve yeniden dene.\n\n{e}"
-            ));
+            let text = lang::t(
+                "Pencere açılamadı. Ekran kartı sürücünü güncelle ve yeniden dene.",
+                "The window could not be opened. Update your graphics driver and try again.",
+            );
+            win::message(&format!("{text}\n\n{e}"));
             ExitCode::FAILURE
         }
     }
