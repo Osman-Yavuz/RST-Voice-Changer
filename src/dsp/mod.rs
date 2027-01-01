@@ -1,7 +1,11 @@
 //! Ses işleme. İşletim sistemini bilmez; tamamı dosyayla denenebilir.
 //! Her parça `process` ile bloğu yerinde değiştirir ve o sırada bellek ayırmaz.
 
+mod biquad;
 pub mod limiter;
+pub mod pitch;
+#[cfg(test)]
+mod testsig;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 /// 10 ms. Gürültü azaltma kütüphanesinin kare boyu da budur.
