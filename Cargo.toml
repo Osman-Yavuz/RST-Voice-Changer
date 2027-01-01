@@ -9,8 +9,12 @@ repository = "https://github.com/Osman-Yavuz/RST-Voice-Changer"
 publish = false
 
 [dependencies]
+# Mikrofon ve çıkış. `realtime` özelliği MPL lisanslı bir paket getirir; önceliği `win.rs` ister.
+cpal = "0.18.2"
 # Varsayılan özellikler yalnızca komut satırı aracı içindir.
 nnnoiseless = { version = "0.5.2", default-features = false }
+# İki ses iş parçacığı arasında kilitsiz kuyruk.
+rtrb = "0.4.1"
 
 [dev-dependencies]
 # Yalnızca dinleme aracı; programa girmez.

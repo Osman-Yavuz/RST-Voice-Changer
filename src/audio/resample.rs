@@ -59,6 +59,12 @@ impl Resampler {
         (last + 1).saturating_sub(self.half)
     }
 
+    /// Sıradaki çıkış örneğinin, henüz verilmemiş ilk giriş örneğinden ne kadar geride
+    /// olduğu; giriş örneği cinsinden.
+    pub fn delay(&self) -> f64 {
+        2.0 * self.half as f64 - self.at
+    }
+
     /// `input` tam `needed()` örnektir.
     pub fn process(&mut self, input: &[f32], out: &mut Block) {
         debug_assert_eq!(input.len(), self.needed());

@@ -1,0 +1,223 @@
+//! Hangi mikrofonun ve hangi çıkışın kullanılacağı.
+
+use cpal::traits::{DeviceTrait, HostTrait};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Device {
+    /// Windows'un verdiği kalıcı kimlik; ayar dosyasına bu yazılır.
+    pub id: String,
+    pub name: String,
+    /// Mikrofon mu, çıkış mı.
+    pub input: bool,
+    pub default: bool,
+    /// VB-CABLE'ın uçlarından biri mi.
+    pub cable: bool,
+}
+
+/// Kullanıcının seçimi. `None`: program kendisi bulur.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Setup {
+    pub microphone: Option<String>,
+    pub output: Option<String>,
+    /// Kendimi duy.
+    pub monitor: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Problem {
+    NoMicrophone,
+    NoCable,
+    MicrophoneMissing,
+    OutputMissing,
+    /// Windows'un yanıtı.
+    MicrophoneBlocked(String),
+    UnsupportedFormat,
+    /// Sistemin verdiği hata.
+    Failed(String),
+}
+
+impl Problem {
+    /// Ne olduğu ve ne yapılacağı.
+    pub fn text(&self) -> String {
+        match self {
+            Problem::NoMicrophone => "Kullanılabilir mikrofon bulunamadı. Bir mikrofon tak; \
+                VB-CABLE'ın \"CABLE Output\" ucu mikrofon olarak seçilemez."
+                .into(),
+            Problem::NoCable => "VB-CABLE bulunamadı. Değişen sesin Discord'a ve oyunlara \
+                ulaşması için kurulu olmalı; yeni kurduysan bilgisayarı yeniden başlat."
+                .into(),
+            Problem::MicrophoneMissing => {
+                "Seçtiğin mikrofon takılı değil. Tak ya da başka bir mikrofon seç.".into()
+            }
+            Problem::OutputMissing => {
+                "Seçtiğin çıkış bulunamadı. Tak ya da başka bir çıkış seç.".into()
+            }
+            Problem::MicrophoneBlocked(detail) => format!(
+                "Windows mikrofonu açmadı. Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünde \
+                 masaüstü uygulamalarına izin ver. ({detail})"
+            ),
+            Problem::UnsupportedFormat => "Bu mikrofonun ses biçimi desteklenmiyor. Windows'un \
+                ses ayarlarından biçimini değiştir ya da başka bir mikrofon seç."
+                .into(),
+            Problem::Failed(detail) => {
+                format!("Ses aygıtı açılamadı, yeniden denenecek. ({detail})")
+            }
+        }
+    }
+}
+
+pub fn list() -> Result<Vec<Device>, Problem> {
+    let host = cpal::default_host();
+    let id = |d: cpal::Device| d.id().ok();
+    let microphone = host.default_input_device().and_then(id);
+    let speaker = host.default_output_device().and_then(id);
+    let all = host.devices().map_err(|e| Problem::Failed(e.to_string()))?;
+    // Okunamayan tek bir aygıt ötekileri gizlemesin.
+    Ok(all
+        .filter_map(|d| {
+            let (id, about) = (d.id().ok()?, d.description().ok()?);
+            let input = d.supports_input();
+            Some(Device {
+                default: Some(&id) == if input { microphone.as_ref() } else { speaker.as_ref() },
+                cable: is_cable(about.name(), about.driver().unwrap_or_default()),
+                name: about.name().into(),
+                id: id.to_string(),
+                input,
+            })
+        })
+        .collect())
+}
+
+/// Mikrofon ve çıkış. Seçilmiş bir aygıt yoksa yerine başkası geçmez: kullanıcı hangi
+/// mikrofonun dinlendiğini her zaman bilmelidir.
+pub fn pick<'a>(all: &'a [Device], setup: &Setup) -> Result<(&'a Device, &'a Device), Problem> {
+    let microphone = match &setup.microphone {
+        Some(id) => {
+            all.iter().find(|d| d.input && d.id == *id).ok_or(Problem::MicrophoneMissing)?
+        }
+        None => {
+            let mut real = all.iter().filter(|d| d.input && !d.cable);
+            let first = real.clone().next();
+            real.find(|d| d.default).or(first).ok_or(Problem::NoMicrophone)?
+        }
+    };
+    // Kablonun çıkan ucu dinlenirse ses kendi içinde döner.
+    if microphone.cable {
+        return Err(Problem::NoMicrophone);
+    }
+    let output = match &setup.output {
+        Some(id) => all.iter().find(|d| !d.input && d.id == *id).ok_or(Problem::OutputMissing)?,
+        None => all
+            .iter()
+            .find(|d| !d.input && d.cable && d.name.starts_with("CABLE Input"))
+            .ok_or(Problem::NoCable)?,
+    };
+    Ok((microphone, output))
+}
+
+/// VB-CABLE'ın aygıt adları "CABLE Input (VB-Audio Virtual Cable)" biçimindedir.
+fn is_cable(name: &str, driver: &str) -> bool {
+    name.starts_with("CABLE") && (name.contains("VB-Audio") || driver.contains("VB-Audio"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(name: &str, input: bool, default: bool) -> Device {
+        Device {
+            id: format!("id {name}"),
+            name: name.into(),
+            input,
+            default,
+            cable: is_cable(name, ""),
+        }
+    }
+
+    const MIC_END: &str = "CABLE Output (VB-Audio Virtual Cable)";
+    const OUT_END: &str = "CABLE Input (VB-Audio Virtual Cable)";
+
+    /// VB-CABLE kurulunca Windows onu varsayılan yapabilir; en kötü hâli budur.
+    fn computer() -> Vec<Device> {
+        vec![
+            device("CABLE In 16ch (VB-Audio Virtual Cable)", false, false),
+            device(OUT_END, false, true),
+            device("Hoparlör (Realtek(R) Audio)", false, false),
+            device(MIC_END, true, true),
+            device("Mikrofon (Realtek(R) Audio)", true, false),
+            device("Microphone (Camo)", true, false),
+        ]
+    }
+
+    fn names(all: &[Device], setup: &Setup) -> Result<(String, String), Problem> {
+        pick(all, setup).map(|(m, o)| (m.name.clone(), o.name.clone()))
+    }
+
+    fn with(microphone: Option<&str>, output: Option<&str>) -> Setup {
+        let id = |n: &str| format!("id {n}");
+        Setup { microphone: microphone.map(id), output: output.map(id), monitor: false }
+    }
+
+    #[test]
+    fn finds_the_cable_by_itself() {
+        let (_, output) = names(&computer(), &Setup::default()).unwrap();
+        assert_eq!(output, OUT_END);
+        assert!(is_cable("CABLE Input", "VB-Audio Virtual Cable"));
+        assert!(!is_cable("CABLE Input", "Başka Üretici"));
+        assert!(!is_cable("Mikrofon (Realtek(R) Audio)", "Realtek(R) Audio"));
+    }
+
+    #[test]
+    fn the_cable_is_never_the_microphone() {
+        let mut all = computer();
+        let first = Ok(("Mikrofon (Realtek(R) Audio)".into(), OUT_END.into()));
+        assert_eq!(names(&all, &Setup::default()), first);
+        assert_eq!(names(&all, &with(Some(MIC_END), None)), Err(Problem::NoMicrophone));
+        all.retain(|d| !d.input || d.cable);
+        assert_eq!(names(&all, &Setup::default()), Err(Problem::NoMicrophone));
+    }
+
+    #[test]
+    fn the_default_microphone_comes_first() {
+        let mut all = computer();
+        all.iter_mut().for_each(|d| d.default = d.name.contains("Camo"));
+        assert_eq!(names(&all, &Setup::default()).unwrap().0, "Microphone (Camo)");
+    }
+
+    #[test]
+    fn says_when_the_cable_is_missing() {
+        let mut all = computer();
+        all.retain(|d| !d.cable);
+        assert_eq!(names(&all, &Setup::default()), Err(Problem::NoCable));
+        let speaker = "Hoparlör (Realtek(R) Audio)";
+        assert_eq!(names(&all, &with(None, Some(speaker))).unwrap().1, speaker);
+    }
+
+    #[test]
+    fn a_missing_choice_is_not_replaced() {
+        let all = computer();
+        let missing = |m, o| names(&all, &with(m, o));
+        assert_eq!(missing(Some("yok"), None), Err(Problem::MicrophoneMissing));
+        assert_eq!(missing(None, Some("yok")), Err(Problem::OutputMissing));
+        // Uçlar karışmaz: çıkış mikrofon, mikrofon çıkış olamaz.
+        assert_eq!(missing(Some(OUT_END), None), Err(Problem::MicrophoneMissing));
+        assert_eq!(missing(None, Some(MIC_END)), Err(Problem::OutputMissing));
+    }
+
+    #[test]
+    fn every_problem_says_what_to_do() {
+        let says = |p: Problem, part: &str| {
+            let text = p.text();
+            assert!(text.contains(part), "{p:?}: {text}");
+        };
+        says(Problem::NoMicrophone, "mikrofon");
+        says(Problem::NoCable, "VB-CABLE");
+        says(Problem::MicrophoneMissing, "mikrofon");
+        says(Problem::OutputMissing, "çıkış");
+        says(Problem::UnsupportedFormat, "mikrofon");
+        says(Problem::Failed("0x1".into()), "0x1");
+        let blocked = Problem::MicrophoneBlocked("0x80070005".into());
+        says(blocked.clone(), "Ayarlar > Gizlilik ve güvenlik > Mikrofon");
+        says(blocked, "0x80070005");
+    }
+}
