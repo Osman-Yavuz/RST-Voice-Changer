@@ -278,8 +278,14 @@ begin
 end;
 #endif
 
+{ Inno Setup bunu dosyalar kurulunca, ssPostInstall'dan önce ve bir kez sorar. Kablo bu yüzden
+  burada kurulur; sonra kurulursa son sayfada yeniden başlatma önerilmez. }
 function NeedRestart: Boolean;
 begin
+#ifdef Cable
+  if WantsCable then
+    InstallCable;
+#endif
   Result := Restart;
 end;
 
@@ -301,10 +307,6 @@ begin
     RegDeleteValue(HKCU, RunKey, '{#Program}');
   if WizardIsTaskSelected('eskiler') then
     FindOldSetups(True);
-#ifdef Cable
-  if WantsCable then
-    InstallCable;
-#endif
 end;
 
 { Sürücüyü yalnızca VB-CABLE'ın kendi kurulum programı kaldırır. Kayıtlı yolu çalışmazsa

@@ -24,6 +24,8 @@ Başka bir kişinin sesini taklit etmez, ses kopyalamaz. Sesi sabit hesaplarla d
 
 Program kapalıyken karşı taraf seni duymaz; kapatınca Discord'da kendi mikrofonunu yeniden seç.
 
+VB-CABLE kurulunca bilgisayarın sesi kesilirse Windows çıkışı kabloya çevirmiştir. Saatin yanındaki hoparlör simgesinden kendi hoparlörünü ya da kulaklığını yeniden seç.
+
 Değişen sesin Discord'a ve oyunlara ulaşması için VB-Audio'nun sanal ses kablosu [VB-CABLE](https://www.vb-cable.com) gerekir. Bizim programımız değildir, kaynak kodu kapalıdır ve bağışla desteklenir. Kurulum dosyamız onu da sorarak kurar.
 
 ## Neden güvenebilirsin
