@@ -1,0 +1,17 @@
+[package]
+name = "rst-voice-changer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Sesini canlı olarak değiştiren masaüstü uygulaması"
+license = "MIT"
+repository = "https://github.com/Osman-Yavuz/RST-Voice-Changer"
+publish = false
+
+[dependencies]
+# Varsayılan özellikler yalnızca komut satırı aracı içindir.
+nnnoiseless = { version = "0.5.2", default-features = false }
+
+# Ses işleme testleri saniyelerce sesi hesaplar.
+[profile.test]
+opt-level = 2
