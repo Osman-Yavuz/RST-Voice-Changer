@@ -37,6 +37,8 @@ enum Tab {
 /// Programın kendisiyle ilgili olan, sese dokunmayan her şey.
 pub struct Program {
     pub shown: bool,
+    /// İlk açılış yardımı ekranda.
+    pub help: bool,
     tab: Tab,
     pub close_to_tray: bool,
     pub check_updates: bool,
@@ -69,6 +71,7 @@ impl Default for Program {
         let c = Config::default();
         Program {
             shown: false,
+            help: false,
             tab: Tab::default(),
             close_to_tray: c.close_to_tray,
             check_updates: c.check_updates,
@@ -139,15 +142,7 @@ impl Screen {
         if !p.shown {
             return;
         }
-        let paper = Tone { back: ui.visuals().window_fill, ink: theme::tone("").ink };
-        let edge = if view.x < 500.0 { 16 } else { 26 };
-        let frame =
-            Frame::new().fill(paper.back).corner_radius(18).inner_margin(Margin::same(edge));
-        let wide = (view.x - 2.0 * edge as f32 - 24.0).min(580.0);
-        let high = view.y - 2.0 * edge as f32 - 24.0;
-        let r = Modal::new(Id::unique("ayarlar")).frame(frame).show(ui.ctx(), |ui| {
-            theme::on(ui, paper);
-            ui.set_width(wide);
+        let (close, outside) = panel(ui, view, "ayarlar", |ui, wide, high| {
             let close = ui
                 .horizontal(|ui| {
                     ui.label(RichText::new("Ayarlar").font(theme::display(30.0)));
@@ -182,10 +177,32 @@ impl Screen {
                 });
             close
         });
-        if r.inner || r.should_close() {
+        if close || outside {
             self.program.shown = false;
         }
     }
+}
+
+/// Ortada duran açık renkli pencere. `add` eni ve kullanılabilir yüksekliği alır; ikinci
+/// değer, Esc ya da dışarı tıklamayla kapatıldığını söyler.
+pub(super) fn panel<R>(
+    ui: &mut Ui,
+    view: Vec2,
+    name: &str,
+    add: impl FnOnce(&mut Ui, f32, f32) -> R,
+) -> (R, bool) {
+    let paper = Tone { back: ui.visuals().window_fill, ink: theme::tone("").ink };
+    let edge = if view.x < 500.0 { 16 } else { 26 };
+    let frame = Frame::new().fill(paper.back).corner_radius(18).inner_margin(Margin::same(edge));
+    let wide = (view.x - 2.0 * edge as f32 - 24.0).min(580.0);
+    let high = view.y - 2.0 * edge as f32 - 24.0;
+    let r = Modal::new(Id::unique(name)).frame(frame).show(ui.ctx(), |ui| {
+        theme::on(ui, paper);
+        ui.set_width(wide);
+        add(ui, wide, high)
+    });
+    let closed = r.should_close();
+    (r.inner, closed)
 }
 
 const KEY_NAMES: [&str; 2] = ["Mikrofonu sustur ya da aç", "Efekti kapat ya da aç"];
@@ -364,6 +381,9 @@ impl Program {
         ui.horizontal_wrapped(|ui| {
             self.ask(ui, !self.read_only, "Kaynak kodu", Ask::OpenSource);
             self.ask(ui, !self.read_only, "Sorun bildir", Ask::ReportProblem);
+            if ui.button("Yardımı göster").clicked() {
+                (self.help, self.shown) = (true, false);
+            }
         });
         ui.add_space(14.0);
         ui.label("VB-CABLE");
@@ -398,7 +418,7 @@ impl Program {
     }
 }
 
-fn note(ui: &mut Ui, text: &str) {
+pub(super) fn note(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).small());
     ui.add_space(4.0);
 }

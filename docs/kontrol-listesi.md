@@ -16,6 +16,8 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | `unsafe` iki dosyada, yalnızca Windows çağrılarında | `src/win.rs`, `src/update.rs` |
 | Ses diske yazılmaz. Tek ağ bağlantısı GitHub'a son sürüm sorusudur, kapatılabilir | `src/update.rs`; dosyaya yalnızca `src/config.rs` yazar |
 | Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur, 500 rastgele bozulmuş dosya programı düşürmez | `src/config.rs` |
+| Mikrofonun seviyesi, kırpılma ve "duyulmuyor" uyarıları | `src/ui/ear.rs` |
+| İlk açılış yardımı | `src/ui/help.rs` |
 | Genel kısayollar; başka programda olan kısayol yazılır, bırakılınca geri verilir | `src/hotkey.rs`, `src/win.rs` |
 | Ayarlar, saatin yanındaki simge, tek kopya, Windows ile başlama, yeni sürüm bildirimi, Hakkında | `src/ui/settings.rs`, `src/ui/app.rs`, `src/win.rs` |
 | Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
@@ -25,8 +27,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 | Eksik | Ne zaman |
 | --- | --- |
-| Mikrofonun giriş seviyesi ve kırpılma uyarısı. Ölçülüyor, pencerede gösterilmiyor. | 3. adım |
-| İngilizce, ilk açılış yardımı, üçüncü taraf lisans metinleri | 3. adım |
+| İngilizce, üçüncü taraf lisans metinleri | 3. adım |
 | Gecikmenin p50, p95 ve en yüksek değeri; bugün yalnızca son değer var | Kabloyla ölçümde |
 | Kurulum, kaldırma, güncelleme, yayın hattı, SBOM ve köken belgesi | 4. adım |
 | GitHub'ın iş akışı kilit dosyası; GitHub bunu SHA sabitlemeden güçlü sayıyor | 4. adım |

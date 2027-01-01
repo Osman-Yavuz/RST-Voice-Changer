@@ -44,6 +44,8 @@ pub struct Config {
     pub key_sound: bool,
     /// Pencere ilk açıldığında melodi çalsın mı?
     pub welcome: bool,
+    /// İlk açılış yardımı görüldü mü?
+    pub helped: bool,
     /// Yalnızca değiştirilmiş sürgüler.
     pub tunes: BTreeMap<String, Tune>,
 }
@@ -65,6 +67,7 @@ impl Default for Config {
             effect_key: Some(Hotkey::ctrl_alt_f(10)),
             key_sound: true,
             welcome: true,
+            helped: false,
             tunes: BTreeMap::new(),
         }
     }

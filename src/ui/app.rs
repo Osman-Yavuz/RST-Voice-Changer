@@ -407,8 +407,9 @@ impl eframe::App for View<'_> {
         if app.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        // Ağız saniyede 30 kez yenilenir; uyuyan ya da küçültülmüş pencere boşuna çalışmaz.
-        let busy = app.screen.live() && !ctx.input(|i| i.viewport().minimized == Some(true));
+        // Ağız ve seviye saniyede 30 kez yenilenir; uyuyan ya da küçültülmüş pencere boşuna çalışmaz.
+        let running = app.screen.live() || matches!(app.screen.state, State::Running { .. });
+        let busy = running && !ctx.input(|i| i.viewport().minimized == Some(true));
         let pause = if app.due {
             SOON_MS.into()
         } else if busy {

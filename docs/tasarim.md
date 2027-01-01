@@ -85,8 +85,8 @@ Görünüşün kuralları:
   gitmiyorken uyur.
 - Pencere ilk açıldığında 2,6 saniyelik hafif bir melodi çalar. Ses dosyası yoktur, notalar
   `src/signal.rs` içinde hesaplanır. Simgeyle gizli başlarken çalmaz.
-- Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `faces.rs` karakterler, `theme.rs`
-  renkler, `app.rs` ses, simge ve dosyayla bağ).
+- Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `help.rs` yardım, `ear.rs` mikrofon
+  seviyesi, `faces.rs` karakterler, `theme.rs` renkler, `app.rs` ses, simge ve dosyayla bağ).
 
 Ayarlar çark düğmesiyle açılır ve beş bölümdür:
 
@@ -106,7 +106,8 @@ Ayarlar bir saniye içinde kendiliğinden `%APPDATA%\RST-Voice-Changer` klasör�
 yanında ayar dosyası varsa o kullanılır. Susturma kapanıp açılınca da sürer. Yönetici olarak
 açılırsa hiçbir ayar yazılmaz.
 
-- İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç.
+- İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç. Üçü tek ekrandadır; ilk ikisini program kendisi işaretler. Ayarlar'daki Hakkında bölümünden yeniden açılır.
+- Mikrofonun seviyesi, seçim kutusunun altındaki çubuktur. Ses kırpılıyorsa ya da mikrofon açıldığından beri hiç konuşma gelmediyse yazıyla söylenir. Yalnızca susan kullanıcı uyarılmaz.
 - "Sustur" mikrofonu ve çıkışı gerçekten kapatır. Pencere "Mikrofon kapalı" sözünü ancak aygıtlar bırakıldıktan sonra yazar. "Sesi aç" denene kadar hiçbir şey mikrofonu yeniden açmaz.
 - "Efekti kapat" sesi kesmez: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
 - Genel kısayollar oyundayken de susturur ve efekti kapatır. `RegisterHotKey` ile alınır, klavye dinlenmez. Ctrl+C, Alt+F4 ve AltGr ile yazılan işaretler gibi her programda gereken tuşlar kabul edilmez.

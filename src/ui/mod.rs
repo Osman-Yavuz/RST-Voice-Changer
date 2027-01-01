@@ -2,11 +2,13 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod ear;
 mod faces;
+mod help;
 mod settings;
 mod theme;
 
-use crate::audio::devices::{self, Device, Setup};
+use crate::audio::devices::{self, Device, Problem, Setup};
 use crate::audio::live::State;
 use crate::audio::shared::Meters;
 use crate::config::{Config, Tune};
@@ -22,6 +24,7 @@ use eframe::egui::{
     WidgetInfo, pos2, vec2,
 };
 use faces::Mood;
+use settings::Ask;
 use std::ops::RangeInclusive;
 use theme::Tone;
 
@@ -68,6 +71,7 @@ pub struct Screen {
     pub state: State,
     pub meters: Meters,
     pub program: settings::Program,
+    ear: ear::Ear,
     /// Ağzı açan seviye, 0..1; hemen çıkar, yavaş iner.
     pub level: f32,
     /// Ekrandaki renk; seçili sesin rengine doğru akar.
@@ -91,6 +95,7 @@ impl Default for Screen {
             state: State::Starting,
             meters: Meters::default(),
             program: settings::Program::default(),
+            ear: ear::Ear::default(),
             level: 0.0,
             shade: theme::tone(PRESETS[0].id),
             rise: 0.0,
@@ -131,6 +136,7 @@ impl Screen {
         screen.program.keys = [c.mute_key, c.effect_key];
         screen.program.key_sound = c.key_sound;
         screen.program.welcome = c.welcome;
+        screen.program.help = !c.helped;
         screen
     }
 
@@ -149,6 +155,7 @@ impl Screen {
             effect_key: self.program.keys[1],
             key_sound: self.program.key_sound,
             welcome: self.program.welcome,
+            helped: !self.program.help,
             tunes: changed.map(|(p, t)| (p.id.to_owned(), t)).collect(),
         }
     }
@@ -167,11 +174,16 @@ impl Screen {
         }
     }
 
-    fn hear(&mut self, meters: Meters, seconds: f32) {
+    pub fn hear(&mut self, meters: Meters, seconds: f32) {
         self.meters = meters;
         // -40 dB ve altı sessizlik sayılır.
         let now = (1.0 + 20.0 * meters.output_peak.max(1e-6).log10() / 40.0).clamp(0.0, 1.0);
         self.level = now.max(self.level - 2.5 * seconds);
+        let microphone = match &self.state {
+            State::Running { microphone, .. } => Some(microphone.as_str()),
+            _ => None,
+        };
+        self.ear.hear(microphone, meters.input_peak, seconds);
     }
 
     /// Giden ses, gerçekten değişmiş ses mi?
@@ -286,7 +298,10 @@ impl Screen {
     }
 
     fn choices(&mut self, ui: &mut Ui, each: f32) {
-        choose(ui, "Mikrofon", &self.devices, true, &mut self.setup.microphone, each);
+        let rect = choose(ui, "Mikrofon", &self.devices, true, &mut self.setup.microphone, each);
+        if matches!(self.state, State::Running { .. }) {
+            level_bar(ui, rect, self.shade, self.ear.level);
+        }
         choose(ui, "Çıkış", &self.devices, false, &mut self.setup.output, each);
     }
 
@@ -358,6 +373,18 @@ impl Screen {
         ui.heading(self.headline());
         if let State::Waiting(problem) = &self.state {
             ui.label(problem.text());
+            let fix = match problem {
+                Problem::MicrophoneBlocked(_) => {
+                    Some(("Mikrofon iznini aç", Ask::OpenMicrophonePrivacy))
+                }
+                Problem::NoCable => Some(("VB-CABLE'ın sitesini aç", Ask::OpenCableSite)),
+                _ => None,
+            };
+            if let Some((name, ask)) = fix
+                && ui.button(name).clicked()
+            {
+                self.program.asks.push(ask);
+            }
         }
         if self.state == State::Muted {
             ui.label("Karşı taraf seni duymuyor.");
@@ -374,7 +401,14 @@ impl Screen {
             self.reset(ui);
         });
         let hint = self.hint();
-        if !hint.is_empty() {
+        if let Some(advice) = self.ear.advice() {
+            // İpucunun yerini alır; yukarıda çıksaydı düğmeler farenin altından kayardı.
+            ui.add_space(4.0);
+            ui.label(advice.text());
+            if ui.button("Windows ses ayarını aç").clicked() {
+                self.program.asks.push(Ask::OpenSoundSettings);
+            }
+        } else if !hint.is_empty() {
             ui.add_space(4.0);
             ui.label(RichText::new(hint).small());
         }
@@ -627,7 +661,7 @@ fn choose(
     input: bool,
     pick: &mut Option<String>,
     wide: f32,
-) {
+) -> Rect {
     let usable = || all.iter().filter(|d| d.input == input && !(input && d.cable));
     let auto = match devices::pick(all, &Setup::default()) {
         Ok((microphone, output)) => if input { &microphone.name } else { &output.name }.clone(),
@@ -655,8 +689,23 @@ fn choose(
             })
             .response
             .labelled_by(label.id)
-            .on_hover_text(text);
-    });
+            .on_hover_text(text)
+            .rect
+    })
+    .inner
+}
+
+/// Mikrofon kutusunun hemen altındaki seviye çubuğu.
+fn level_bar(ui: &Ui, combo: Rect, tone: Tone, level: f32) {
+    let (x, y) = (combo.x_range().shrink(8.0), combo.bottom() + 5.0);
+    let bar = |to: f32, color: Color32| {
+        let rect = Rect::from_min_max(pos2(x.min, y - 2.0), pos2(to, y + 2.0));
+        ui.painter().rect_filled(rect, 2.0, color);
+    };
+    bar(x.max, tone.mix(0.28));
+    if level > 0.0 {
+        bar(x.min + x.span() * level, tone.ink);
+    }
 }
 
 pub fn page(ui: &mut Ui, screen: &mut Screen) {
@@ -668,7 +717,11 @@ pub fn page(ui: &mut Ui, screen: &mut Screen) {
             ui.spacing_mut().item_spacing.y = 10.0;
             screen.show(ui, view);
         });
-        screen.settings(ui, view);
+        if screen.program.help {
+            screen.help(ui, view);
+        } else {
+            screen.settings(ui, view);
+        }
     });
 }
 
@@ -681,13 +734,12 @@ pub mod preview {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::devices::Problem;
     use crate::hotkey::Hotkey;
     use eframe::egui::Key;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
-    fn running() -> State {
+    pub(super) fn running() -> State {
         State::Running {
             microphone: "Mikrofon".into(),
             output: "CABLE Input".into(),
@@ -951,6 +1003,18 @@ mod tests {
         assert_eq!(screen.params().pitch, Pitch::Fixed(220.0));
         screen.tunes[5].pitch = *ROBOT.start();
         assert!(matches!(screen.params().pitch, Pitch::Fixed(hz) if hz >= 70.0));
+    }
+
+    #[test]
+    fn a_microphone_that_is_too_loud_is_told_with_a_way_to_fix_it() {
+        let mut h = window(Screen { state: running(), ..Default::default() });
+        for _ in 0..20 {
+            h.state_mut().hear(Meters { input_peak: 1.0, ..Default::default() }, 0.03);
+        }
+        h.run_steps(5);
+        h.get_by_label_contains("Sesin patlıyor");
+        click(&mut h, "Windows ses ayarını aç");
+        assert_eq!(h.state().program.asks, [Ask::OpenSoundSettings]);
     }
 
     #[test]

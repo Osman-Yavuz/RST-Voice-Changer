@@ -115,12 +115,14 @@ pub fn pick<'a>(all: &'a [Device], setup: &Setup) -> Result<(&'a Device, &'a Dev
     }
     let output = match &setup.output {
         Some(id) => all.iter().find(|d| !d.input && d.id == *id).ok_or(Problem::OutputMissing)?,
-        None => all
-            .iter()
-            .find(|d| !d.input && d.cable && d.name.starts_with("CABLE Input"))
-            .ok_or(Problem::NoCable)?,
+        None => cable(all).ok_or(Problem::NoCable)?,
     };
     Ok((microphone, output))
+}
+
+/// Kablonun, sesi verdiğimiz ucu.
+pub fn cable(all: &[Device]) -> Option<&Device> {
+    all.iter().find(|d| !d.input && d.cable && d.name.starts_with("CABLE Input"))
 }
 
 /// "Kendimi duy" çıkışı. Kabloya gitmez: ses karşı tarafa iki kez ulaşırdı.
