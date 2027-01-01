@@ -7,6 +7,7 @@ mod denoise;
 pub mod effects;
 pub mod engine;
 mod limiter;
+mod parts;
 pub mod psola;
 #[cfg(test)]
 mod testsig;

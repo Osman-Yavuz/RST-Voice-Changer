@@ -26,6 +26,8 @@ impl Tone {
 pub fn tone(id: &str) -> Tone {
     let t = |r, g, b, ink| Tone { back: Color32::from_rgb(r, g, b), ink };
     match id {
+        "kiz" => t(0xB0, 0x19, 0x68, LIGHT),
+        "cocuk" => t(0x1F, 0x56, 0xC4, LIGHT),
         "kalin" => t(0xA8, 0x29, 0x34, LIGHT),
         "ince" => t(0xFF, 0xAE, 0xCB, DARK),
         "dev" => t(0x17, 0x5F, 0x45, LIGHT),

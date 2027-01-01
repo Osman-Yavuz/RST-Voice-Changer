@@ -61,8 +61,12 @@ Pencere bir karakter seçme ekranıdır: her sesin bir yüzü ve bir rengi vard�
 
  [ Dev                 v ]                      ^         ^
  Sesin değişiyor                              (  o     o   )
- Perde     ──●─────┼───────  9 kalın          (   \_____/   )   konuştukça ağzı açılır
- Karakter  ●───────┼───────  5 iri            (             )
+ Genel                                        (   \_____/   )   konuştukça ağzı açılır
+ Perde 9 kalın      Karakter 5 iri            (             )
+ ──●─────┼───────   ●───────┼───────
+ Bu sese özel
+ Gümbürtü %45   Homurtu %20   Salon %20
+ ────●─────     ──●───────    ──●───────
  [ Sustur ]  [ Efekti kapat ]
  Discord'da mikrofon olarak CABLE Output'u seç.
 ```
@@ -80,7 +84,9 @@ Görünüşün kuralları:
   Denetimlerin taşmadığı ve üst üste binmediği yedi ayrı boyda testle denetlenir.
 - Yüzler resim dosyası değildir, kodla çizilir; her boyda keskindir ve dışarıdan dosya gelmez.
 - Yazı tipi Windows ile gelen Segoe UI'dır, adlar onun en kalın hâliyle yazılır.
-- Sürgüler sayıyı sözle yazar ("9 kalın", "5 iri").
+- **Ayarlar iki öbektir:** "Genel" her seste aynıdır, "Bu sese özel" seçili sesle değişir. Alçak
+  pencerede başlıklar kalkar, sürgüler sıklaşır.
+- Sürgüler sayıyı sözle yazar ("9 kalın", "5 iri"); sese özel olanlar yüzdedir.
 - Renk sesten geldiği için ayrı koyu ve açık görünüm yoktur. Yazıların her renkte okunurluğu (4,5:1)
   ve kutu çizgilerinin seçilmesi (3:1) testle denetlenir.
 - Başlık çubuğu pencerenin rengini alır (Windows 11). Simge, seçili sesin renginde bir yüzdür; ses
@@ -158,11 +164,13 @@ Mikrofon → gürültü azaltma → perde ve karakter → efekt → sınırlayı
 | --- | --- |
 | `src/dsp/` | Ses işleme. İşletim sistemini bilmez, dosyayla test edilir. |
 | `src/audio.rs` | Aygıtlar ve ses akışı |
-| `src/presets.rs` | Hazır sesler, yalnızca sayılar |
+| `src/presets.rs` | Hazır sesler ve sese özel ayarların adları, yalnızca sayılar |
 | `src/config.rs`, `src/update.rs`, `src/win.rs`, `src/icon.rs`, `src/ui/` | EasyPeek'teki görevler |
 
 - Kütüphaneler: `cpal` (ses aygıtı), `rtrb` (iş parçacıkları arası ses), `nnnoiseless` (gürültü), `eframe` (arayüz), `tray-icon` (saatin yanındaki simge), `serde` ve `toml` (ayar dosyası). `nnnoiseless` küçük bir hazır sinir ağı içerir; yalnızca gürültüyü azaltır, sesi kimseye benzetmez.
 - Perde kaydırma kendi kodumuzdur (TD-PSOLA). Perde ve formant ayrı ayarlanır.
+- Kız ve Çocuk sesleri sabit bir kaydırma değil, hedef perdedir (215 ve 290 Hz). Motor konuşanın olağan perdesini ölçer, farkı kapatır, iniş çıkışları korur. Kişi tanımaz; yalnızca tek bir ortalama tutar, o da program kapanınca silinir.
+- Titreme, hırıltı ve canlılık sonradan eklenen bir efekt değildir; perde motorunda, ses tellerinin her turunda uygulanır.
 - Ses iş parçacığında bellek ayırma, kilit, dosya ve kayıt yoktur. Bunu bir test denetler.
 - Son adımdaki sınırlayıcı ani yüksek sesi keser.
 - Gecikme hedefi, mikrofondan kabloya 80 ms'nin altı. Ölçülmüş değer değil, hedeftir.

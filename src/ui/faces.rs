@@ -149,6 +149,8 @@ impl Pen<'_> {
 pub fn draw(p: &Painter, id: &str, center: Pos2, r: f32, mood: Mood, back: Color32) {
     let pen = &Pen { p, center, r, mood };
     match id {
+        "kiz" => girl(pen),
+        "cocuk" => child(pen),
         "kalin" => deep(pen),
         "ince" => thin(pen),
         "dev" => giant(pen),
@@ -184,6 +186,77 @@ fn own(d: &Pen) {
     d.mouth(0.34, 0.34, 0.42, DARK);
     d.curve((-0.95, 0.32), (-0.9, 0.84), (-0.42, 0.8), 0.07, phones);
     d.oval((-0.4, 0.8), (0.11, 0.08), phones);
+}
+
+/// Uzun saçlı, kâküllü, fiyonklu kız.
+fn girl(d: &Pen) {
+    let (skin, hair) = (Color32::from_rgb(0xFF, 0xCB, 0xA4), Color32::from_rgb(0x3B, 0x14, 0x3C));
+    let (shine, bow) = (Color32::from_rgb(0x5E, 0x28, 0x5C), Color32::from_rgb(0xFF, 0xD2, 0x4A));
+    d.blob((0.0, -0.2), (1.0, 1.0), 2.3, hair);
+    for s in [-1.0, 1.0] {
+        // Omza inen saç, ucu dışa kıvrık
+        d.blob((s * 0.84, 0.42), (0.3, 0.86), 2.4, hair);
+        d.oval((s * 0.98, 1.06), (0.3, 0.24), hair);
+        d.curve((s * 0.94, 0.0), (s * 1.0, 0.5), (s * 0.9, 0.96), 0.05, shine);
+    }
+    d.blob((0.0, 0.1), (0.74, 0.84), 2.2, skin);
+    // Kâkül
+    d.blob((-0.3, -0.56), (0.52, 0.24), 2.2, hair);
+    d.blob((0.38, -0.58), (0.44, 0.22), 2.2, hair);
+    d.curve((-0.5, -0.86), (-0.1, -1.04), (0.3, -0.9), 0.07, shine);
+    d.eyes(0.32, -0.02, 0.2, skin);
+    for s in [-1.0, 1.0] {
+        // Kirpikler göz kapağıyla iner.
+        let lid = -0.02 - 0.19 * d.mood.eyes;
+        d.curve((s * 0.15, lid + 0.07), (s * 0.34, lid - 0.1), (s * 0.53, lid + 0.07), 0.05, hair);
+        d.curve((s * 0.47, lid), (s * 0.53, lid - 0.02), (s * 0.57, lid - 0.08), 0.045, hair);
+        d.curve(
+            (s * 0.53, lid + 0.07),
+            (s * 0.59, lid + 0.06),
+            (s * 0.64, lid + 0.01),
+            0.045,
+            hair,
+        );
+        d.oval((s * 0.48, 0.3), (0.13, 0.08), Color32::from_rgb(0xFF, 0x9E, 0x93));
+    }
+    d.mouth(0.44, 0.22, 0.34, DARK);
+    for s in [-1.0, 1.0] {
+        let wing = [(0.0, -0.06), (s * 0.3, -0.24), (s * 0.34, 0.16), (0.0, 0.08)];
+        d.poly(&wing.map(|(x, y)| (0.58 + x, -0.96 + y)), bow);
+    }
+    d.oval((0.58, -0.95), (0.09, 0.1), Color32::from_rgb(0xE8, 0xA8, 0x1E));
+}
+
+/// Pervaneli şapkalı, çilli, ön dişi eksik çocuk.
+fn child(d: &Pen) {
+    let (skin, hair) = (Color32::from_rgb(0xFF, 0xC4, 0x94), Color32::from_rgb(0x8A, 0x3E, 0x18));
+    let (cap, band) = (Color32::from_rgb(0xFF, 0x5B, 0x4A), Color32::from_rgb(0xFF, 0xD2, 0x4A));
+    for s in [-1.0, 1.0] {
+        d.oval((s * 0.96, 0.14), (0.18, 0.22), skin);
+        d.oval((s * 0.72, -0.28), (0.26, 0.24), hair);
+    }
+    d.blob((0.0, 0.14), (0.94, 0.84), 2.3, skin);
+    // Şapka ve sesle dönen pervane
+    d.blob((0.0, -0.6), (0.82, 0.4), 2.6, cap);
+    d.blob((0.0, -0.62), (0.26, 0.37), 2.2, band);
+    d.curve((-0.8, -0.38), (0.0, -0.14), (0.8, -0.38), 0.14, band);
+    d.block((0.0, -1.06), (0.03, 0.12), 0.0, DARK);
+    let turn = 0.34 * (1.0 - 0.75 * d.mood.mouth);
+    for s in [-1.0, 1.0] {
+        d.oval((s * turn, -1.2), (turn, 0.08), if s < 0.0 { WHITE } else { band });
+    }
+    d.oval((0.0, -1.2), (0.07, 0.07), DARK);
+    d.eyes(0.36, 0.06, 0.24, skin);
+    for s in [-1.0, 1.0] {
+        for (x, y) in [(0.52, 0.4), (0.64, 0.34), (0.62, 0.47)] {
+            d.oval((s * x, y), (0.032, 0.032), Color32::from_rgb(0xD9, 0x7E, 0x4C));
+        }
+    }
+    d.oval((0.0, 0.32), (0.09, 0.07), Color32::from_rgb(0xF0, 0x9A, 0x66));
+    d.mouth(0.5, 0.3, 0.38, DARK);
+    if d.mood.mouth > 0.25 {
+        d.block((0.06, 0.53), (0.05, 0.045), 0.0, DARK);
+    }
 }
 
 /// Kalın ses: geniş çene, kalın kaşlar, bıyık.

@@ -51,12 +51,14 @@ pub struct Shared {
     delays: Counts,
 }
 
+// Ayarların 64 bitteki yerleri.
 const ENABLED: u64 = 1;
 const DENOISE: u64 = 1 << 1;
-const FIXED: u64 = 1 << 2;
-const EFFECT: u32 = 3;
-const FORMANT: u32 = 16;
-const PITCH: u32 = 32;
+const KIND: u32 = 2;
+const EFFECT: u32 = 4;
+const OWN: [u32; 3] = [9, 16, 23];
+const FORMANT: u32 = 32;
+const PITCH: u32 = 48;
 
 impl Shared {
     pub fn new(p: Params) -> Self {
@@ -66,30 +68,39 @@ impl Shared {
     }
 
     pub fn set(&self, p: Params) {
-        let (fixed, pitch) = match p.pitch {
-            Pitch::Shift(v) => (0, v),
-            Pitch::Fixed(v) => (FIXED, v),
+        // Yarım ses ve Hz, yüzde bir ayrıntıyla 16 bite sığar.
+        let (kind, pitch) = match p.pitch {
+            Pitch::Shift(v) => (0u64, (v * 100.0).round() as i16 as u16),
+            Pitch::Fixed(v) => (1, (v * 100.0).round() as u16),
+            Pitch::Around(v) => (2, (v * 100.0).round() as u16),
         };
-        // Karakter yüzde bir yarım ses olarak 16 bite sığar.
         let formant = (p.formant * 100.0).round() as i16 as u16;
         let flags = if p.enabled { ENABLED } else { 0 } | if p.denoise { DENOISE } else { 0 };
-        let all = (pitch.to_bits() as u64) << PITCH
+        let own = p.own.iter().zip(OWN).fold(0, |all, (v, at)| all | (*v.min(&100) as u64) << at);
+        let all = (pitch as u64) << PITCH
             | (formant as u64) << FORMANT
+            | own
             | (p.effect as u64) << EFFECT
-            | fixed
+            | kind << KIND
             | flags;
         self.params.store(all, Relaxed);
     }
 
     pub fn params(&self) -> Params {
         let all = self.params.load(Relaxed);
-        let pitch = f32::from_bits((all >> PITCH) as u32);
+        let pitch = (all >> PITCH) as u16;
+        let hz = pitch as f32 / 100.0;
         Params {
             enabled: all & ENABLED != 0,
             denoise: all & DENOISE != 0,
-            pitch: if all & FIXED != 0 { Pitch::Fixed(pitch) } else { Pitch::Shift(pitch) },
+            pitch: match all >> KIND & 3 {
+                0 => Pitch::Shift(pitch as i16 as f32 / 100.0),
+                1 => Pitch::Fixed(hz),
+                _ => Pitch::Around(hz),
+            },
             formant: (all >> FORMANT) as u16 as i16 as f32 / 100.0,
-            effect: Effect::ALL[(all >> EFFECT & 15) as usize % Effect::ALL.len()],
+            effect: Effect::ALL[(all >> EFFECT & 31) as usize % Effect::ALL.len()],
+            own: OWN.map(|at| (all >> at & 127) as u8),
         }
     }
 
@@ -180,12 +191,13 @@ mod tests {
         let odd = Params {
             enabled: true,
             denoise: false,
-            pitch: Pitch::Shift(-3.217),
+            pitch: Pitch::Around(217.38),
             formant: -4.326,
-            effect: Effect::None,
+            effect: Effect::Grandpa,
+            own: [0, 100, 37],
         };
         let back = Shared::new(odd).params();
-        assert_eq!(back.pitch, odd.pitch);
+        assert_eq!((back.pitch, back.effect, back.own), (odd.pitch, odd.effect, odd.own));
         assert!((back.formant - odd.formant).abs() <= 0.0051, "{}", back.formant);
     }
 

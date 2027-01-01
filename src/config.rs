@@ -13,12 +13,14 @@ use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 pub const FILE: &str = "rst-voice-changer.toml";
 const FOLDER: &str = "RST-Voice-Changer";
 
-/// Bir sesin sürgüleri, yarım ses. Robotta perde, kendi sabit perdesine göredir.
+/// Bir sesin sürgüleri, yarım ses. Hedef perdesi olan seslerde (robot, kız) perde ona göredir.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tune {
     pub pitch: f32,
     pub formant: f32,
+    /// Sese özel ayarlar, yüzde. Yoksa hazır sesinki; 0.1 sürümlerinin dosyasında yoktur.
+    pub own: Option<[u8; 3]>,
 }
 
 /// "Kendimi duy" burada yoktur: her açılışta kapalı başlar, hoparlörde ses çınlamasın.
@@ -180,7 +182,7 @@ mod tests {
         let mut c = Config { voice: "dev".into(), muted: true, ..Config::default() };
         c.language = Some(Lang::English);
         c.microphone = Some(r"{0.0.1}.{a\b}".into());
-        c.tunes.insert("dev".into(), Tune { pitch: -7.5, formant: 2.0 });
+        c.tunes.insert("dev".into(), Tune { pitch: -7.5, formant: 2.0, own: Some([0, 55, 100]) });
         c.save(&path).unwrap();
         c.close_to_tray = true;
         c.mute_key = None;

@@ -15,11 +15,20 @@ pub struct Params {
     pub pitch: Pitch,
     pub formant: f32,
     pub effect: Effect,
+    /// Sese özel üç ayar, yüzde.
+    pub own: [u8; 3],
 }
 
 impl Params {
     pub fn from_preset(p: &Preset, denoise: bool) -> Self {
-        Params { enabled: true, denoise, pitch: p.pitch, formant: p.formant, effect: p.effect }
+        Params {
+            enabled: true,
+            denoise,
+            pitch: p.pitch,
+            formant: p.formant,
+            effect: p.effect,
+            own: p.own(),
+        }
     }
 }
 
@@ -58,8 +67,8 @@ impl Engine {
     pub fn set(&mut self, p: Params) {
         self.wanted = p.enabled;
         self.denoise.set(p.denoise);
-        self.psola.set(p.pitch, p.formant);
-        self.effects.set(p.effect);
+        self.psola.set(p.pitch, p.formant, p.effect.manner(p.own));
+        self.effects.set(p.effect, p.own);
     }
 
     pub fn process(&mut self, block: &mut Block) {
@@ -75,8 +84,9 @@ impl Engine {
 
         // Kapalıyken de çalışır: açıldığında hazır olur ve işlemci yükü değişmez.
         self.denoise.process(block);
-        self.psola.process(block);
-        self.effects.process(block);
+        let mut air = [0.0; BLOCK];
+        self.psola.process(block, &mut air);
+        self.effects.process(block, &air);
         self.limiter.process(block);
 
         match (self.on, self.wanted) {
@@ -107,7 +117,8 @@ mod tests {
         denoise: false,
         pitch: Pitch::Shift(0.0),
         formant: 0.0,
-        effect: Effect::None,
+        effect: Effect::Own,
+        own: [0; 3],
     };
 
     /// Her bloktan önce `params(blok)` ayarlanır.
@@ -191,6 +202,26 @@ mod tests {
         }
     }
 
+    /// Hiçbir sürgü boşuna durmaz: uçtan uca çekilince ses en az onda bir değişir.
+    #[test]
+    fn every_setting_is_heard() {
+        let mut x = glide(110.0, 150.0, 900.0, 1.0);
+        x.resize(96_000, 0.0);
+        for p in &PRESETS {
+            for k in 0..3 {
+                let at = |v: u8| {
+                    let mut params = Params::from_preset(p, false);
+                    params.own[k] = v;
+                    run(params, &x)
+                };
+                let (low, high) = (at(0), at(100));
+                let gap: Vec<f32> = low.iter().zip(&high).map(|(a, b)| a - b).collect();
+                let change = rms(&gap) / rms(&low);
+                assert!(change > 0.1, "{} {}: {change}", p.id, p.knobs[k].name());
+            }
+        }
+    }
+
     #[test]
     fn broken_samples_do_not_poison_the_engine() {
         let p = Params { denoise: true, pitch: Pitch::Shift(-4.0), ..PLAIN };
@@ -226,10 +257,11 @@ mod tests {
     fn a_preset_sets_everything() {
         for p in &PRESETS {
             for denoise in [false, true] {
-                let Params { enabled, denoise: d, pitch, formant, effect } =
+                let Params { enabled, denoise: d, pitch, formant, effect, own } =
                     Params::from_preset(p, denoise);
                 assert!(enabled, "{}", p.id);
                 assert_eq!((d, pitch, formant, effect), (denoise, p.pitch, p.formant, p.effect));
+                assert_eq!(own, p.own());
             }
         }
     }
@@ -256,7 +288,7 @@ mod tests {
     #[test]
     fn broken_settings_are_survived() {
         for v in [f32::NAN, f32::INFINITY, -1e9] {
-            for pitch in [Pitch::Shift(v), Pitch::Fixed(v)] {
+            for pitch in [Pitch::Shift(v), Pitch::Fixed(v), Pitch::Around(v)] {
                 let y = run(Params { pitch, formant: v, ..PLAIN }, &voice(110.0, 1000.0, 0.3));
                 assert!(y.iter().all(|v| v.abs() <= CEILING + 1e-6));
             }

@@ -35,21 +35,29 @@ const SWITCH: egui::Vec2 = vec2(128.0, 46.0);
 /// Motorun kabul ettiği aralıklar, yarım ses. Robotun sabit perdesi 70 Hz'in altına inmez.
 const PITCH: RangeInclusive<f32> = -12.0..=12.0;
 const ROBOT: RangeInclusive<f32> = -7.0..=12.0;
+/// Kız ve çocuk seslerinde hedef perdeden uzaklık.
+const AROUND: RangeInclusive<f32> = -7.0..=7.0;
 const FORMANT: RangeInclusive<f32> = -5.0..=6.0;
 
 /// Hazır sesin kendi sürgüleri.
 fn preset_tune(p: &Preset) -> Tune {
     let pitch = if let Pitch::Shift(v) = p.pitch { v } else { 0.0 };
-    Tune { pitch, formant: p.formant }
+    Tune { pitch, formant: p.formant, own: Some(p.own()) }
 }
 
 fn pitch_range(p: &Preset) -> RangeInclusive<f32> {
-    if let Pitch::Shift(_) = p.pitch { PITCH } else { ROBOT }
+    match p.pitch {
+        Pitch::Shift(_) => PITCH,
+        Pitch::Fixed(_) => ROBOT,
+        Pitch::Around(_) => AROUND,
+    }
 }
 
 /// Menüde adın altında yazan tarif.
 fn says(id: &str) -> &'static str {
     match id {
+        "kiz" => t("Sesine göre ayarlanır", "Adapts to your voice"),
+        "cocuk" => t("Küçük ve neşeli", "Small and cheerful"),
         "kalin" => t("Tok ve derin", "Full and deep"),
         "ince" => t("Tiz ve hafif", "Light and high"),
         "dev" => t("Çok kalın, kocaman", "Very deep and huge"),
@@ -137,6 +145,7 @@ impl Screen {
                 let range = pitch_range(preset);
                 mine.pitch = t.pitch.clamp(*range.start(), *range.end());
                 mine.formant = t.formant.clamp(*FORMANT.start(), *FORMANT.end());
+                mine.own = t.own.map(|own| own.map(|v| v.min(100))).or(mine.own);
             }
         }
         screen.shade = screen.goal();
@@ -181,9 +190,11 @@ impl Screen {
             pitch: match preset.pitch {
                 Pitch::Shift(_) => Pitch::Shift(tune.pitch),
                 Pitch::Fixed(hz) => Pitch::Fixed(hz * (tune.pitch / 12.0).exp2()),
+                Pitch::Around(hz) => Pitch::Around(hz * (tune.pitch / 12.0).exp2()),
             },
             formant: tune.formant,
             effect: preset.effect,
+            own: tune.own.unwrap_or(preset.own()),
         }
     }
 
@@ -201,8 +212,9 @@ impl Screen {
 
     /// Giden ses, gerçekten değişmiş ses mi?
     fn changing(&self) -> bool {
-        let same = Params { pitch: Pitch::Shift(0.0), formant: 0.0, ..self.params() };
-        self.on && (self.params() != same || same.effect != Effect::None)
+        let (pitch, effect) = (Pitch::Shift(0.0), Effect::Own);
+        let same = Params { pitch, formant: 0.0, effect, own: [0; 3], ..self.params() };
+        self.on && self.params() != same
     }
 
     fn headline(&self) -> &'static str {
@@ -423,7 +435,7 @@ impl Screen {
             ui.label(t("Karşı taraf seni duymuyor.", "The others can't hear you."));
         }
         ui.add_space(8.0);
-        self.sliders(ui, wide, view.y < 620.0);
+        self.sliders(ui, view.y < 700.0);
         ui.add_space(8.0);
         // Sığmayan düğme alt satıra geçer.
         ui.horizontal_wrapped(|ui| {
@@ -526,42 +538,60 @@ impl Screen {
         format!("{text} {late}")
     }
 
-    fn sliders(&mut self, ui: &mut Ui, wide: bool, low: bool) {
+    /// Önce her seste ortak olanlar, altında yalnızca bu sesin ayarları.
+    fn sliders(&mut self, ui: &mut Ui, low: bool) {
         let tone = self.shade;
+        let preset = &PRESETS[self.voice];
         let tune = &mut self.tunes[self.voice];
-        let pitch = pitch_range(&PRESETS[self.voice]);
-        // Dar ya da alçak pencerede yan yana durup yüze yer açarlar.
-        let (gap, full) = (24.0, ui.available_width());
-        let side = full > 340.0 && (if wide { low } else { full > 440.0 });
-        let each = if side { (full - gap) / 2.0 } else { full.min(440.0) };
-        let mut add = |ui: &mut Ui| {
+        let usual = if let Pitch::Shift(_) = preset.pitch {
+            t("değişmiyor", "no change")
+        } else {
+            t("olağan", "normal")
+        };
+        let same = t("değişmiyor", "no change");
+        let (gap, full) = (22.0, ui.available_width());
+        let fit = |least: f32| ((full + gap) / (least + gap)).floor().max(1.0);
+        // Yuvarlama payı; yoksa satırın sonuncusu aşağı düşer.
+        let each = |columns: f32| ((full - gap * (columns - 1.0)) / columns).floor() - 1.0;
+        // Alçak pencerede başlıklar kalkar, sürgüler sıklaşır.
+        let tall = if low { 52.0 } else { 62.0 };
+        let title = |ui: &mut Ui, text: &str| {
+            if !low {
+                ui.label(RichText::new(text).small());
+            }
+        };
+        let side = fit(150.0).min(2.0);
+        let size = vec2(each(side), tall);
+        title(ui, t("Genel", "General"));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+            let words = |v| amount(v, t("kalın", "lower"), t("ince", "higher"), usual);
             slider(
                 ui,
                 tone,
-                each,
+                size,
                 t("Perde", "Pitch"),
                 &mut tune.pitch,
-                pitch.clone(),
-                (t("kalın", "lower"), t("ince", "higher")),
+                pitch_range(preset),
+                words,
             );
-            slider(
-                ui,
-                tone,
-                each,
-                t("Karakter", "Character"),
-                &mut tune.formant,
-                FORMANT,
-                (t("iri", "bigger"), t("ufak", "smaller")),
-            );
-        };
-        if side {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                add(ui);
-            });
-        } else {
-            add(ui);
-        }
+            let words = |v| amount(v, t("iri", "bigger"), t("ufak", "smaller"), same);
+            slider(ui, tone, size, t("Karakter", "Character"), &mut tune.formant, FORMANT, words);
+        });
+        title(ui, t("Bu sese özel", "This voice only"));
+        let own = tune.own.get_or_insert(preset.own());
+        let columns = if fit(128.0) >= 3.0 { 3.0 } else { side };
+        let size = vec2(each(columns), tall);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+            for (knob, value) in preset.knobs.iter().zip(own) {
+                let mut now = *value as f32;
+                slider(ui, tone, size, knob.name(), &mut now, 0.0..=100.0, |v| {
+                    say!("%{v:.0}", "{v:.0}%")
+                });
+                *value = now as u8;
+            }
+        });
     }
 
     /// Seçili sesin adı. Tıklayınca bütün sesler altında açılır.
@@ -659,7 +689,7 @@ impl Screen {
         let p = ui.painter().with_clip_rect(whole.intersect(ui.clip_rect()));
         p.rect_filled(whole, corners, if near { tone.mix(0.12) } else { tone.back });
 
-        let small = matches!(preset.id, "telsiz" | "ince" | "dag");
+        let small = matches!(preset.id, "telsiz" | "ince" | "dag" | "cocuk");
         let face = size.y * if small { 0.34 } else { 0.38 };
         let lift = ui.ctx().animate_bool_responsive(r.id.with("near"), near) * 3.0;
         let middle = pos2(rect.left() + 44.0, rect.center().y + size.y * 0.08 - lift);
@@ -692,22 +722,23 @@ impl Screen {
 fn slider(
     ui: &mut Ui,
     tone: Tone,
-    wide: f32,
+    size: egui::Vec2,
     name: &str,
     value: &mut f32,
     range: RangeInclusive<f32>,
-    (low, high): (&str, &str),
+    words: impl Fn(f32) -> String,
 ) {
-    ui.allocate_ui(vec2(wide, 64.0), |ui| {
+    let wide = size.x;
+    ui.allocate_ui(size, |ui| {
         ui.vertical(|ui| {
             ui.set_width(wide);
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.spacing_mut().interact_size.y = 30.0;
+            ui.spacing_mut().interact_size.y = size.y - 32.0;
             let label = ui
                 .horizontal(|ui| {
                     let label = ui.label(name);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(amount(*value, low, high));
+                        ui.label(words(*value));
                     });
                     label
                 })
@@ -721,7 +752,8 @@ fn slider(
                         x.fg_stroke = egui::Stroke::NONE;
                         x.bg_stroke = egui::Stroke::NONE;
                     }
-                    let slider = Slider::new(value, range.clone()).step_by(0.5).show_value(false);
+                    let step = if *range.end() > 50.0 { 1.0 } else { 0.5 };
+                    let slider = Slider::new(value, range.clone()).step_by(step).show_value(false);
                     ui.add(slider).labelled_by(label.id)
                 })
                 .inner;
@@ -744,10 +776,10 @@ fn slider(
     });
 }
 
-fn amount(value: f32, low: &str, high: &str) -> String {
+fn amount(value: f32, low: &str, high: &str, same: &str) -> String {
     let size = value.abs();
     if size < 0.25 {
-        return t("değişmiyor", "no change").into();
+        return same.into();
     }
     let size = if size.fract() == 0.0 {
         format!("{size:.0}")
@@ -874,6 +906,10 @@ mod tests {
         (1900.0, 1000.0),
     ];
 
+    fn at(id: &str) -> usize {
+        PRESETS.iter().position(|p| p.id == id).unwrap()
+    }
+
     const ROW: egui::accesskit::Role = egui::accesskit::Role::RadioButton;
 
     fn rows(h: &Harness<'static, Screen>) -> Vec<Rect> {
@@ -926,13 +962,13 @@ mod tests {
 
     #[test]
     fn switching_the_effect_off_says_your_own_voice_goes_out() {
-        let mut h = window(Screen { voice: 3, state: running(), ..Default::default() });
+        let mut h = window(Screen { voice: at("dev"), state: running(), ..Default::default() });
         click(&mut h, "Efekti kapat");
         assert!(!h.state().params().enabled);
         h.get_by_label("Kendi sesin gidiyor");
         click(&mut h, "Efekti aç");
         assert!(h.state().params().enabled);
-        assert_eq!(h.state().voice, 3);
+        assert_eq!(h.state().voice, at("dev"));
     }
 
     /// Pencere, yönetici mikrofonu kapatmadan kapalı demez.
@@ -967,7 +1003,9 @@ mod tests {
             [Lang::Turkish, Lang::English].into_iter().flat_map(|l| SIZES.map(|s| (l, s)))
         {
             lang::set(lang);
-            for (voice, state) in [(0, running()), (3, running()), (7, problem.clone())] {
+            for (voice, state) in
+                [(at("kiz"), running()), (at("dev"), running()), (at("magara"), problem.clone())]
+            {
                 let mut h =
                     window_of(vec2(w, height), Screen { voice, state, ..Default::default() });
                 h.state_mut().tunes[voice].pitch += 1.0;
@@ -1029,8 +1067,8 @@ mod tests {
             );
         }
         for state in [State::Starting, State::Muted, running()] {
-            let mut s = Screen { voice: 3, state, ..Default::default() };
-            s.tunes[3].pitch = 2.5;
+            let mut s = Screen { voice: at("dev"), state, ..Default::default() };
+            s.tunes[at("dev")].pitch = 2.5;
             s.program.answer = Some(crate::update::Answer::Newer([9, 0, 0]));
             let mut h = window(s);
             check(&h, "pencere");
@@ -1080,32 +1118,32 @@ mod tests {
         assert!(seen.iter().all(|r| r.bottom() < 752.0), "{seen:?}");
         h.get_by_role_and_label(ROW, "Mağara").click();
         h.run_steps(20);
-        assert_eq!(h.state().voice, 7);
+        assert_eq!(h.state().voice, at("magara"));
         assert!(rows(&h).is_empty());
     }
 
     /// Ok tuşları seçili sesten başlar, Enter seçer, Esc değiştirmeden kapatır.
     #[test]
     fn the_menu_works_from_the_keyboard() {
-        let mut h = window(Screen { voice: 3, state: running(), ..Default::default() });
+        let mut h = window(Screen { voice: at("dev"), state: running(), ..Default::default() });
         h.get_by_label("Ses").focus();
         for key in [Key::Enter, Key::ArrowDown, Key::Enter] {
             h.key_press(key);
             h.run_steps(20);
         }
-        assert_eq!(h.state().voice, 4);
+        assert_eq!(h.state().voice, at("dev") + 1);
         assert!(rows(&h).is_empty());
         click(&mut h, "Ses");
         h.key_press(Key::Escape);
         h.run_steps(20);
-        assert_eq!((h.state().voice, rows(&h).len()), (4, 0));
+        assert_eq!((h.state().voice, rows(&h).len()), (at("dev") + 1, 0));
     }
 
     /// Sığmayan menü kayar; ilk açılışta seçili ses görünür ve satırlar yana taşmaz.
     #[test]
     fn the_menu_shows_the_chosen_voice_at_every_size() {
         for (w, height) in SIZES {
-            for voice in [0, 7, 15] {
+            for voice in [0, 9, PRESETS.len() - 1] {
                 let screen = Screen { voice, state: running(), ..Default::default() };
                 let mut h = window_of(vec2(w, height), screen);
                 h.get_by_label("Ses").scroll_to_me();
@@ -1139,15 +1177,22 @@ mod tests {
     #[test]
     fn every_voice_starts_exactly_as_its_preset() {
         for (voice, preset) in PRESETS.iter().enumerate() {
-            let screen = Screen { voice, ..Default::default() };
+            let screen = Screen { voice, state: running(), ..Default::default() };
             assert_eq!(screen.params(), Params::from_preset(preset, true));
+            // Sürgünün adımına uymayan bir başlangıç, çizilince kendiliğinden kayardı.
+            let h = window(screen);
+            assert_eq!(h.state().params(), Params::from_preset(preset, true), "{}", preset.id);
+            assert!(h.query_by_label("İlk hâline döndür").is_none());
+            for knob in preset.knobs {
+                h.get_by_role_and_label(egui::accesskit::Role::Slider, knob.name());
+            }
         }
     }
 
     #[test]
     fn a_restart_finds_everything_as_it_was() {
-        let mut s = Screen { voice: 3, on: false, denoise: false, ..Default::default() };
-        s.tunes[3].pitch = -6.0;
+        let mut s = Screen { voice: at("dev"), on: false, denoise: false, ..Default::default() };
+        s.tunes[at("dev")].pitch = -6.0;
         s.setup = Setup {
             microphone: Some("m".into()),
             output: Some("c".into()),
@@ -1169,22 +1214,23 @@ mod tests {
     #[test]
     fn a_hand_edited_file_cannot_push_the_sound_out_of_range() {
         let mut c = Config { voice: "yok".into(), ..Default::default() };
-        c.tunes.insert("dev".into(), Tune { pitch: -900.0, formant: 900.0 });
-        c.tunes.insert("ince".into(), Tune { pitch: f32::NAN, formant: 0.0 });
-        c.tunes.insert("robot".into(), Tune { pitch: -12.0, formant: 0.0 });
+        c.tunes
+            .insert("dev".into(), Tune { pitch: -900.0, formant: 900.0, own: Some([255, 0, 7]) });
+        c.tunes.insert("ince".into(), Tune { pitch: f32::NAN, ..Default::default() });
+        c.tunes.insert("robot".into(), Tune { pitch: -12.0, ..Default::default() });
         let s = Screen::from_config(&c);
         assert_eq!(s.voice, 0);
-        assert_eq!(s.tunes[3], Tune { pitch: -12.0, formant: 6.0 });
-        assert_eq!(s.tunes[2], preset_tune(&PRESETS[2]));
-        assert_eq!(s.tunes[5].pitch, *ROBOT.start());
+        assert_eq!(s.tunes[at("dev")], Tune { pitch: -12.0, formant: 6.0, own: Some([100, 0, 7]) });
+        assert_eq!(s.tunes[at("ince")], preset_tune(&PRESETS[at("ince")]));
+        assert_eq!(s.tunes[at("robot")].pitch, *ROBOT.start());
     }
 
     #[test]
     fn the_robot_slider_moves_its_fixed_pitch() {
-        let mut screen = Screen { voice: 5, ..Default::default() };
-        screen.tunes[5].pitch = 12.0;
+        let mut screen = Screen { voice: at("robot"), ..Default::default() };
+        screen.tunes[at("robot")].pitch = 12.0;
         assert_eq!(screen.params().pitch, Pitch::Fixed(220.0));
-        screen.tunes[5].pitch = *ROBOT.start();
+        screen.tunes[at("robot")].pitch = *ROBOT.start();
         assert!(matches!(screen.params().pitch, Pitch::Fixed(hz) if hz >= 70.0));
     }
 
@@ -1213,8 +1259,8 @@ mod tests {
 
     #[test]
     fn amounts_are_words() {
-        assert_eq!(amount(-9.0, "kalın", "ince"), "9 kalın");
-        assert_eq!(amount(2.5, "iri", "ufak"), "2,5 ufak");
-        assert_eq!(amount(0.0, "iri", "ufak"), "değişmiyor");
+        assert_eq!(amount(-9.0, "kalın", "ince", "aynı"), "9 kalın");
+        assert_eq!(amount(2.5, "iri", "ufak", "aynı"), "2,5 ufak");
+        assert_eq!(amount(0.0, "iri", "ufak", "aynı"), "aynı");
     }
 }

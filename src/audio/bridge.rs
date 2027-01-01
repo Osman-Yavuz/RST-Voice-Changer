@@ -320,7 +320,8 @@ mod tests {
         denoise: false,
         pitch: Pitch::Shift(0.0),
         formant: 0.0,
-        effect: Effect::None,
+        effect: Effect::Own,
+        own: [0; 3],
     };
 
     /// İki saati de testin yürüttüğü sahte bir bilgisayar. Zaman nanosaniyedir.
