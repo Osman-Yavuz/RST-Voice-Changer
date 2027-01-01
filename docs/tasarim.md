@@ -52,22 +52,40 @@ Kullanıcı tek dosya indirir, başka program aramaz. VB-Audio'nun [koşulları]
 
 ## Kullanıcı ne görür
 
-```
- RST Voice Changer
- [ Açık ]   Mikrofon: Realtek     Çıkış: CABLE Input
- ▁▂▅▇▅▂▁  ses seviyesi            gecikme: ölçülen değer
+Pencere bir karakter seçme ekranıdır: her sesin bir yüzü ve bir rengi vardır.
 
- Sesler
- [ Kendi sesim ] [ Kalın ] [ İnce ] [ Dev ] [ Sincap ]
- [ Robot ]       [ Telsiz ] [ Mağara ]
-
- Perde     ──────●────
- Karakter  ────●──────
- [x] Gürültüyü azalt      [ ] Kendimi duy (kulaklık tak)
 ```
+ Mikrofon [ Realtek v ]  Çıkış [ CABLE Input v ]  [x] Gürültüyü azalt  [ ] Kendimi duy
+
+ Dev                                            ^         ^
+ Sesin değişiyor                              (  o     o   )
+ Perde     ──●─────┼───────  9 kalın          (   \_____/   )   konuştukça ağzı açılır
+ Karakter  ●───────┼───────  5 iri            (             )
+ [ Durdur ]
+ Discord'da mikrofon olarak CABLE Output'u seç.
+┌──────────┬───────┬──────┬─────┬────────┬───────┬────────┬────────┐
+│Kendi     │ Kalın │ İnce │ Dev │ Sincap │ Robot │ Telsiz │ Mağara │
+└──────────┴───────┴──────┴─────┴────────┴───────┴────────┴────────┘
+```
+
+Görünüşün kuralları:
+
+- **Seviye göstergesi karakterin ağzıdır:** ses geldikçe açılır. Gözleri fareyi izler. Perde ve
+  Karakter sürgüleri başını uzatır, büyütür ya da küçültür.
+- **Pencerenin rengi çalan sesin rengidir.** Ses değişmiyorken renk çekilir ve karakter uyur. Renk
+  tek başına kullanılmaz; adın altındaki başlık aynı şeyi yazıyla söyler.
+- **Her boya uyar.** Pencere 1180x760 açılır, 380x420'ye kadar küçülür. 860 noktadan genişse yazılar
+  yüzün yanında, darsa altındadır; 640'tan darsa sesler iki sıraya bölünür. Sığmayan pencere kayar.
+  Denetimlerin taşmadığı ve üst üste binmediği yedi ayrı boyda testle denetlenir.
+- Yüzler resim dosyası değildir, kodla çizilir; her boyda keskindir ve dışarıdan dosya gelmez.
+- Yazı tipi Windows ile gelen Segoe UI'dır, adlar onun en kalın hâliyle yazılır.
+- Sürgüler sayıyı sözle yazar ("9 kalın", "5 iri").
+- Renk sesten geldiği için ayrı koyu ve açık görünüm yoktur. Yazıların her renkte okunurluğu (4,5:1)
+  ve kutu çizgilerinin seçilmesi (3:1) testle denetlenir.
+- Kod: `src/ui/` (`mod.rs` pencere, `faces.rs` karakterler, `theme.rs` renkler).
 
 - İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç.
-- "Kapalı" sessizlik demek değildir: sesin değişmeden geçer. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
+- "Durdur" sessizlik demek değildir: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
 - Genel kısayol sesi açıp kapatır. Kısayol `RegisterHotKey` ile alınır, klavye dinlenmez.
 - "Kendimi duy" her açılışta kapalıdır; hoparlörle açılırsa ses çınlar.
 - Mikrofon ya da çıkış çekilirse program bunu yazar ve aygıt geri gelince devam eder.

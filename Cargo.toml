@@ -8,7 +8,13 @@ license = "MIT"
 repository = "https://github.com/Osman-Yavuz/RST-Voice-Changer"
 publish = false
 
+[[bin]]
+name = "RST-Voice-Changer"
+path = "src/main.rs"
+
 [dependencies]
+# Pencere. EasyPeek ile aynı sürüm ve aynı dar özellik listesi.
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 # Mikrofon ve çıkış. `realtime` özelliği MPL lisanslı bir paket getirir; önceliği `win.rs` ister.
 cpal = "0.18.2"
 # Varsayılan özellikler yalnızca komut satırı aracı içindir.
@@ -21,6 +27,8 @@ rtrb = "0.4.1"
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
+# Pencereyi ekran açmadan dener; programa girmez.
+egui_kittest = { version = "0.38.1", default-features = false }
 # Yalnızca dinleme aracı; programa girmez.
 hound = "3.5.1"
 
