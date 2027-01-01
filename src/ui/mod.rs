@@ -130,6 +130,7 @@ impl Screen {
         screen.program.check_updates = c.check_updates;
         screen.program.keys = [c.mute_key, c.effect_key];
         screen.program.key_sound = c.key_sound;
+        screen.program.welcome = c.welcome;
         screen
     }
 
@@ -147,6 +148,7 @@ impl Screen {
             mute_key: self.program.keys[0],
             effect_key: self.program.keys[1],
             key_sound: self.program.key_sound,
+            welcome: self.program.welcome,
             tunes: changed.map(|(p, t)| (p.id.to_owned(), t)).collect(),
         }
     }
@@ -920,6 +922,7 @@ mod tests {
         s.program.close_to_tray = true;
         s.program.keys = [None, Some(Hotkey::ctrl_alt_f(3))];
         s.program.key_sound = false;
+        s.program.welcome = false;
         let again = Screen::from_config(&s.config());
         assert_eq!(again.config(), s.config());
         // Hoparlörde çınlamasın diye "Kendimi duy" yeniden açılmaz.

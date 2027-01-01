@@ -83,13 +83,15 @@ Görünüşün kuralları:
   ve kutu çizgilerinin seçilmesi (3:1) testle denetlenir.
 - Başlık çubuğu pencerenin rengini alır (Windows 11). Simge, seçili sesin renginde bir yüzdür; ses
   gitmiyorken uyur.
+- Pencere ilk açıldığında 2,6 saniyelik hafif bir melodi çalar. Ses dosyası yoktur, notalar
+  `src/signal.rs` içinde hesaplanır. Simgeyle gizli başlarken çalmaz.
 - Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `faces.rs` karakterler, `theme.rs`
   renkler, `app.rs` ses, simge ve dosyayla bağ).
 
 Ayarlar çark düğmesiyle açılır ve beş bölümdür:
 
-- **Program:** pencereyi kapatınca saatin yanında çalışmaya devam etme ve Windows ile başlama. İkisi
-  de kapalı gelir, çünkü ikisinde de mikrofon pencere görünmeden açık kalır. Başlangıç kutusu
+- **Program:** pencereyi kapatınca saatin yanında çalışmaya devam etme, Windows ile başlama ve
+  açılış melodisi. İlk ikisi kapalı gelir, çünkü ikisinde de mikrofon pencere görünmeden açık kalır. Başlangıç kutusu
   Windows'taki gerçek durumu gösterir; Görev Yöneticisi'nde kapatılmışsa işaretsizdir.
 - **Kısayollar:** susturma (Ctrl+Alt+F9) ve efekt (Ctrl+Alt+F10). Değiştirilir ya da kaldırılır.
   Kısayol başka bir programdaysa bunu yazar. Basılınca kısa bir ses çalar; susturmanın sesi ancak

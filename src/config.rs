@@ -42,6 +42,8 @@ pub struct Config {
     pub effect_key: Option<Hotkey>,
     /// Kısayola basılınca kısa bir ses çalsın mı?
     pub key_sound: bool,
+    /// Pencere ilk açıldığında melodi çalsın mı?
+    pub welcome: bool,
     /// Yalnızca değiştirilmiş sürgüler.
     pub tunes: BTreeMap<String, Tune>,
 }
@@ -62,6 +64,7 @@ impl Default for Config {
             mute_key: Some(Hotkey::ctrl_alt_f(9)),
             effect_key: Some(Hotkey::ctrl_alt_f(10)),
             key_sound: true,
+            welcome: true,
             tunes: BTreeMap::new(),
         }
     }

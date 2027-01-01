@@ -436,6 +436,7 @@ impl eframe::App for View<'_> {
 
 pub fn run(s: Start) -> eframe::Result {
     let mut app = App::new(s);
+    let mut greeted = false;
     loop {
         app.receive();
         app.sync();
@@ -446,6 +447,10 @@ pub fn run(s: Start) -> eframe::Result {
         if !std::mem::take(&mut app.show) {
             win::wait(if app.due { SOON_MS } else { LOOK_MS });
             continue;
+        }
+        // Program her çalıştığında bir kez; saatin yanından geri açılınca yinelenmez.
+        if !std::mem::replace(&mut greeted, true) && app.screen.program.welcome {
+            signal::welcome();
         }
         let viewport = ViewportBuilder::default()
             .with_title(TITLE)

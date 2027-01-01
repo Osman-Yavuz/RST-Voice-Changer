@@ -51,6 +51,7 @@ pub struct Program {
     pub capture: Option<usize>,
     refused: Option<String>,
     pub key_sound: bool,
+    pub welcome: bool,
     /// Saatin yanındaki simge kurulabildi mi?
     pub tray: bool,
     /// Yönetici olarak açıldıysa hiçbir şey kaydedilmez.
@@ -77,6 +78,7 @@ impl Default for Program {
             capture: None,
             refused: None,
             key_sound: c.key_sound,
+            welcome: c.welcome,
             tray: true,
             read_only: false,
             checking: false,
@@ -223,6 +225,7 @@ impl Program {
             "Pencere açılmaz, simge saatin yanında durur ve mikrofonun açılır. Susturup \
              bıraktıysan kapalı kalır.",
         );
+        ui.checkbox(&mut self.welcome, "Açılışta melodi çal");
     }
 
     /// Üstüne gelince düğmenin kısayolunu söyler.
