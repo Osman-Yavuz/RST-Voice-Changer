@@ -1211,6 +1211,17 @@ mod tests {
         assert_eq!(s.config().tunes.len(), 1);
     }
 
+    /// 0.1 sürümlerinin dosyasında sese özel ayar yoktur; kayıtlı perde kalır, ötekiler olağan olur.
+    #[test]
+    fn settings_from_the_first_versions_still_open() {
+        let old = "voice = \"megafon\"\n[tunes.megafon]\npitch = -3.5\nformant = 1.0\n";
+        let s = Screen::from_config(&toml::from_str(old).unwrap());
+        let megaphone = &PRESETS[at("megafon")];
+        assert_eq!(s.voice, at("megafon"));
+        assert_eq!(s.params().pitch, Pitch::Shift(-3.5));
+        assert_eq!((s.params().formant, s.params().own), (1.0, megaphone.own()));
+    }
+
     #[test]
     fn a_hand_edited_file_cannot_push_the_sound_out_of_range() {
         let mut c = Config { voice: "yok".into(), ..Default::default() };
