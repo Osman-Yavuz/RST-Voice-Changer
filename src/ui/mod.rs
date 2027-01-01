@@ -120,13 +120,14 @@ impl Screen {
         match self.state {
             State::Starting => "Ses açılıyor",
             State::Waiting(_) => "Ses gitmiyor",
+            State::Muted => "Mikrofon kapalı",
             State::Running { .. } if self.changing() => "Sesin değişiyor",
             State::Running { .. } => "Kendi sesin gidiyor",
         }
     }
 
     fn live(&self) -> bool {
-        self.on && !matches!(self.state, State::Waiting(_))
+        self.on && !matches!(self.state, State::Waiting(_) | State::Muted)
     }
 
     /// Renk ve yüz hedefe akar; yarıda ses değişirse bulunduğu yerden sürer.
@@ -294,24 +295,29 @@ impl Screen {
             let name = RichText::new(preset.name).font(theme::display(size));
             ui.label(name.line_height(Some(size * 1.14)));
             if !wide {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.switch(ui));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.mute(ui));
             }
         });
         ui.heading(self.headline());
         if let State::Waiting(problem) = &self.state {
             ui.label(problem.text());
         }
+        if self.state == State::Muted {
+            ui.label("Karşı taraf seni duymuyor.");
+        }
         ui.add_space(8.0);
         self.sliders(ui, wide, view.y < 620.0);
         if wide {
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                self.switch(ui);
-                self.reset(ui);
-            });
-        } else {
-            self.reset(ui);
         }
+        // Sığmayan düğme alt satıra geçer.
+        ui.horizontal_wrapped(|ui| {
+            if wide {
+                self.mute(ui);
+            }
+            self.bypass(ui);
+            self.reset(ui);
+        });
         let hint = self.hint();
         if !hint.is_empty() {
             ui.add_space(4.0);
@@ -319,13 +325,23 @@ impl Screen {
         }
     }
 
-    fn switch(&mut self, ui: &mut Ui) {
-        let text = if self.on { "Durdur" } else { "Başlat" };
+    /// Mikrofonu kapatır ve açar.
+    fn mute(&mut self, ui: &mut Ui) {
+        let muted = &mut self.setup.muted;
+        let text = if *muted { "Sesi aç" } else { "Sustur" };
         let button = Button::new(RichText::new(text).size(18.0).color(self.shade.back))
             .fill(self.shade.ink)
             .stroke(egui::Stroke::NONE)
             .min_size(SWITCH);
         if ui.add(button).clicked() {
+            *muted = !*muted;
+        }
+    }
+
+    /// Efekt kapalıyken ses değişmeden gitmeye devam eder.
+    fn bypass(&mut self, ui: &mut Ui) {
+        let text = if self.on { "Efekti kapat" } else { "Efekti aç" };
+        if ui.add(Button::new(text).min_size(vec2(0.0, SWITCH.y))).clicked() {
             self.on = !self.on;
         }
     }
@@ -334,7 +350,9 @@ impl Screen {
     fn reset(&mut self, ui: &mut Ui) {
         let start = Tune::of(&PRESETS[self.voice]);
         let changed = self.tunes[self.voice] != start;
-        if changed && ui.button("İlk hâline döndür").clicked() {
+        if changed
+            && ui.add(Button::new("İlk hâline döndür").min_size(vec2(0.0, SWITCH.y))).clicked()
+        {
             self.tunes[self.voice] = start;
         }
     }
@@ -687,14 +705,30 @@ mod tests {
     }
 
     #[test]
-    fn stopping_keeps_the_voice_and_says_your_own_goes_out() {
+    fn switching_the_effect_off_says_your_own_voice_goes_out() {
         let mut h = window(Screen { voice: 3, state: running(), ..Default::default() });
-        click(&mut h, "Durdur");
+        click(&mut h, "Efekti kapat");
         assert!(!h.state().params().enabled);
         h.get_by_label("Kendi sesin gidiyor");
-        click(&mut h, "Başlat");
+        click(&mut h, "Efekti aç");
         assert!(h.state().params().enabled);
         assert_eq!(h.state().voice, 3);
+    }
+
+    /// Pencere, yönetici mikrofonu kapatmadan kapalı demez.
+    #[test]
+    fn muted_is_said_only_after_the_microphone_closed() {
+        let mut h = window(Screen { state: running(), ..Default::default() });
+        click(&mut h, "Sustur");
+        assert!(h.state().setup.muted);
+        h.get_by_label("Kendi sesin gidiyor");
+        h.state_mut().state = State::Muted;
+        h.run_steps(20);
+        h.get_by_label("Mikrofon kapalı");
+        h.get_by_label("Karşı taraf seni duymuyor.");
+        assert_eq!(h.state().shade, theme::ASLEEP);
+        click(&mut h, "Sesi aç");
+        assert!(!h.state().setup.muted);
     }
 
     #[test]
@@ -717,8 +751,13 @@ mod tests {
                 h.run_steps(20);
                 let mut seen: Vec<(String, Rect)> =
                     PRESETS.iter().map(|p| (p.name.to_owned(), tile_of(&h, p.name))).collect();
-                for name in ["Durdur", "İlk hâline döndür", "Gürültüyü azalt", "Kendimi duy"]
-                {
+                for name in [
+                    "Sustur",
+                    "Efekti kapat",
+                    "İlk hâline döndür",
+                    "Gürültüyü azalt",
+                    "Kendimi duy",
+                ] {
                     seen.push((name.into(), h.get_by_label(name).rect()));
                 }
                 for (i, (name, a)) in seen.iter().enumerate() {
@@ -751,7 +790,7 @@ mod tests {
         let mut h = window(Screen { state: running(), ..Default::default() });
         click(&mut h, "Sincap");
         assert_eq!(h.state().shade, theme::tone("sincap"));
-        click(&mut h, "Durdur");
+        click(&mut h, "Efekti kapat");
         assert_eq!(h.state().shade, theme::ASLEEP);
     }
 

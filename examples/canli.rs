@@ -102,6 +102,7 @@ fn main() -> Result<(), String> {
                         println!("Kendini duyduğun yer: {name}");
                     }
                 }
+                State::Muted => println!("Mikrofon kapalı"),
                 State::Waiting(p) => println!("{}", p.text()),
             }
             told = Some(state);

@@ -61,7 +61,7 @@ Pencere bir karakter seçme ekranıdır: her sesin bir yüzü ve bir rengi vard�
  Sesin değişiyor                              (  o     o   )
  Perde     ──●─────┼───────  9 kalın          (   \_____/   )   konuştukça ağzı açılır
  Karakter  ●───────┼───────  5 iri            (             )
- [ Durdur ]
+ [ Sustur ]  [ Efekti kapat ]
  Discord'da mikrofon olarak CABLE Output'u seç.
 ┌──────────┬───────┬──────┬─────┬────────┬───────┬────────┬────────┐
 │Kendi     │ Kalın │ İnce │ Dev │ Sincap │ Robot │ Telsiz │ Mağara │
@@ -85,7 +85,8 @@ Görünüşün kuralları:
 - Kod: `src/ui/` (`mod.rs` pencere, `faces.rs` karakterler, `theme.rs` renkler).
 
 - İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç.
-- "Durdur" sessizlik demek değildir: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
+- "Sustur" mikrofonu ve çıkışı gerçekten kapatır. Pencere "Mikrofon kapalı" sözünü ancak aygıtlar bırakıldıktan sonra yazar. "Sesi aç" denene kadar hiçbir şey mikrofonu yeniden açmaz.
+- "Efekti kapat" sesi kesmez: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
 - Genel kısayol sesi açıp kapatır. Kısayol `RegisterHotKey` ile alınır, klavye dinlenmez.
 - "Kendimi duy" her açılışta kapalıdır; hoparlörle açılırsa ses çınlar.
 - Mikrofon ya da çıkış çekilirse program bunu yazar ve aygıt geri gelince devam eder.
@@ -98,7 +99,7 @@ Görünüşün kuralları:
 | Ses diske yazılmaz, hiçbir yere gönderilmez. Kayıt özelliği yoktur. | Kod ve ağ ölçümü |
 | Tek ağ bağlantısı: açılışta GitHub'a son sürüm sorusu. Kapatılabilir. | Tek dosya, `src/update.rs` |
 | Programımız yönetici yetkisi istemez; hizmeti ve zamanlanmış görevi yoktur. Kurulan tek sürücü VB-CABLE'dır, kurulumda sorulur. | Manifest ve kurulum testi |
-| Mikrofon yalnızca program açıkken kullanılır. Simgede ve pencerede görünür. | Windows'un mikrofon göstergesi |
+| Mikrofon yalnızca program açıkken ve susturulmamışken kullanılır. Simgede ve pencerede görünür. | Windows'un mikrofon göstergesi |
 | DLL yalnızca System32'den yüklenir. | EasyPeek'teki sahte DLL testi |
 | Ayar dosyası sınırlı boyutta okunur, bağlantı izlenmeden yazılır. | Testler |
 | Ses işleme yalnızca Rust; C/C++ ses kütüphanesi yok. | `Cargo.lock` |

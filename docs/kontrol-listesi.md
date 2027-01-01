@@ -8,6 +8,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | --- | --- |
 | Mikrofon ve çıkış seçimi; seçilen aygıt yoksa yerine gizlice başkası geçmez | `src/audio/devices.rs` |
 | Aygıt kopunca doğru durum ve yeniden bağlanma (sahte aygıtla denendi) | `src/audio/live.rs` |
+| Susturma: mikrofon gerçekten kapanır (sahte aygıtla denendi) | `src/audio/live.rs` |
 | Sekiz ses; perde ve karakter ayrı; canlı motor ve dinleme aracı aynı tanımı kullanır | `src/presets.rs`, `src/dsp/` |
 | Bozuk örnek, yüksek ses, sessizlik ve ses değiştirirken çıt sesi testleri | `src/dsp/engine.rs` |
 | 8-192 kHz arası mikrofon hızı, iki aygıtın saat farkı (3 saatlik benzetim) | `src/audio/resample.rs`, `bridge.rs` |
@@ -21,7 +22,6 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 | Eksik | Ne zaman |
 | --- | --- |
-| **Mikrofonu susturma.** "Durdur" yalnızca efekti kapatır, kendi sesin gitmeye devam eder ve mikrofon açık kalır. | 3. adım, öncelikli |
 | Mikrofonun giriş seviyesi ve kırpılma uyarısı. Ölçülüyor, pencerede gösterilmiyor. | 3. adım |
 | Genel kısayollar, çakışma uyarısı | 3. adım |
 | Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur | 3. adım |
@@ -33,7 +33,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 ## Gerçek aygıtta denenmedi
 
-VB-CABLE yolu, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
+Susturma, VB-CABLE yolu, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
 
 ## Rapordan ayrıldığımız yerler
 

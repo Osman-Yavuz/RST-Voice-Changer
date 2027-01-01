@@ -21,6 +21,8 @@ pub struct Setup {
     pub output: Option<String>,
     /// Kendimi duy.
     pub monitor: bool,
+    /// Susturulmuş. Mikrofon açılmaz, açıksa kapatılır.
+    pub muted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -168,7 +170,12 @@ mod tests {
 
     fn with(microphone: Option<&str>, output: Option<&str>) -> Setup {
         let id = |n: &str| format!("id {n}");
-        Setup { microphone: microphone.map(id), output: output.map(id), monitor: false }
+        Setup {
+            microphone: microphone.map(id),
+            output: output.map(id),
+            monitor: false,
+            muted: false,
+        }
     }
 
     #[test]

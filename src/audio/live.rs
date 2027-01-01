@@ -25,6 +25,8 @@ pub enum State {
         output: String,
         monitor: Option<String>,
     },
+    /// Kullanıcı susturdu; mikrofon kapalıdır.
+    Muted,
     Waiting(Problem),
 }
 
@@ -158,8 +160,8 @@ impl<B: Backend> Manager<B> {
         match event {
             Event::Setup(setup) => {
                 let old = std::mem::replace(&mut self.setup, setup);
-                let same =
-                    (&old.microphone, &old.output) == (&self.setup.microphone, &self.setup.output);
+                let same = (&old.microphone, &old.output, old.muted)
+                    == (&self.setup.microphone, &self.setup.output, self.setup.muted);
                 match &mut self.open {
                     // Yalnızca "kendimi duy" değiştiyse asıl ses kesilmez.
                     Some(open) if same => open.check_at = Duration::ZERO,
@@ -168,7 +170,8 @@ impl<B: Backend> Manager<B> {
                         self.open = None;
                         self.retry_at = None;
                         self.silent = None;
-                        self.say(State::Starting);
+                        // Mikrofon yukarıda kapandı; "kapalı" ancak şimdi doğrudur.
+                        self.say(if self.setup.muted { State::Muted } else { State::Starting });
                     }
                 }
             }
@@ -190,6 +193,9 @@ impl<B: Backend> Manager<B> {
 
     /// `now` başlangıçtan beri geçen süredir. Saniyede birkaç kez çağrılır.
     fn tick(&mut self, now: Duration) {
+        if self.setup.muted {
+            return self.say(State::Muted);
+        }
         if let Some(open) = &mut self.open {
             let (captures, plays) = self.shared.activity();
             // İkisine de bakılır; biri ötekinin saatini geciktirmesin.
@@ -757,6 +763,40 @@ mod tests {
         t.run(2 * SECOND);
         assert_eq!(t.monitor(), None);
         assert_eq!(t.world.lock().unwrap().monitors.iter().flatten().count(), 0);
+    }
+
+    fn muted() -> Setup {
+        Setup { muted: true, ..Setup::default() }
+    }
+
+    #[test]
+    fn muting_closes_the_microphone_until_asked() {
+        let mut t = Test::new(Setup::default());
+        t.run(2 * SECOND);
+        assert!(t.microphone().is_some());
+        t.manager.handle(Event::Setup(muted()));
+        assert_eq!(t.world.lock().unwrap().sessions(), 0, "mikrofon açık kaldı");
+        assert_eq!(t.state(), State::Muted);
+        // Ne zamanın geçmesi, ne geç kalan bir kopma haberi, ne başka bir seçim açar.
+        t.ring();
+        t.run(5 * SECOND);
+        t.manager.handle(Event::Setup(Setup { monitor: true, ..muted() }));
+        t.run(2 * SECOND);
+        t.manager.handle(Event::Setup(Setup { muted: true, ..only("Kulaklık") }));
+        t.run(2 * SECOND);
+        assert_eq!(t.state(), State::Muted);
+        assert_eq!(t.world.lock().unwrap().opened.len(), 1);
+        t.manager.handle(Event::Setup(only("Kulaklık")));
+        t.run(2 * TICK);
+        assert_eq!(t.microphone().as_deref(), Some("Kulaklık"));
+    }
+
+    #[test]
+    fn starting_muted_never_opens_the_microphone() {
+        let mut t = Test::new(muted());
+        t.run(5 * SECOND);
+        assert_eq!(t.state(), State::Muted);
+        assert!(t.world.lock().unwrap().opened.is_empty());
     }
 
     #[test]
