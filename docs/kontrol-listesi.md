@@ -39,6 +39,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Gecikmenin kabloyla ölçülmüş p50, p95 ve en yüksek değeri | Kabloyla ölçümde |
 | Yayın hattı, SBOM ve köken belgesi yazıldı, GitHub'da hiç çalışmadı | İlk sürüm etiketinde |
 | VB-CABLE'ı pakete koymak için yazarın yazılı onayı | İlk sürümden önce |
+| `zvariant`, `zvariant_derive` ve `zbus_names` artık bakım görmüyor (RUSTSEC-2026-0370, 0371, 0372). Yalnızca Linux'ta, `eframe` üzerinden gelirler; Windows programında yoklar. Scorecard bu yüzden uyarır | Linux sürümünden önce |
 
 ## VB-CABLE denemesi
 
