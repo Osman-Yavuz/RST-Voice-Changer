@@ -1,7 +1,7 @@
 //! Perdeden sonra eklenen efektler.
 
 use super::biquad::Biquad;
-use super::{BLOCK, Block, SAMPLE_RATE};
+use super::{Block, SAMPLE_RATE, fade};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -43,10 +43,8 @@ impl Effects {
             Effect::Radio => self.radio = Radio::new(),
             Effect::Cave => self.cave.clear(),
         }
-        for (i, x) in block.iter_mut().enumerate() {
-            let t = (i + 1) as f32 / BLOCK as f32;
-            *x = self.step(from, *x) * (1.0 - t) + self.step(to, *x) * t;
-        }
+        let (old, new) = (block.map(|x| self.step(from, x)), block.map(|x| self.step(to, x)));
+        *block = fade(&old, &new);
         self.current = to;
     }
 
