@@ -1,0 +1,51 @@
+# Kontrol listesi
+
+Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle karşılaştırıldı. "Var" yalnızca kodda görülen ve testi olan şeyler için yazıldı; gerçek aygıtta denenmeyenler ayrıca belirtildi.
+
+## Var
+
+| Gereksinim | Nerede |
+| --- | --- |
+| Mikrofon ve çıkış seçimi; seçilen aygıt yoksa yerine gizlice başkası geçmez | `src/audio/devices.rs` |
+| Aygıt kopunca doğru durum ve yeniden bağlanma (sahte aygıtla denendi) | `src/audio/live.rs` |
+| Sekiz ses; perde ve karakter ayrı; canlı motor ve dinleme aracı aynı tanımı kullanır | `src/presets.rs`, `src/dsp/` |
+| Bozuk örnek, yüksek ses, sessizlik ve ses değiştirirken çıt sesi testleri | `src/dsp/engine.rs` |
+| 8-192 kHz arası mikrofon hızı, iki aygıtın saat farkı (3 saatlik benzetim) | `src/audio/resample.rs`, `bridge.rs` |
+| Ses yolunda bellek ayrılmaz | `tests/ayirma.rs` |
+| `unsafe` tek dosyada, tek Windows çağrısında | `src/win.rs` |
+| Ses diske yazılmaz, ağ kodu yoktur | `src/` içinde dosya yazan ya da bağlanan kod yok |
+| Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
+| Yeniden boyutlanan pencere, klavye odağı, kontrast | `src/ui/`, testleri |
+
+## Eksik
+
+| Eksik | Ne zaman |
+| --- | --- |
+| **Mikrofonu susturma.** "Durdur" yalnızca efekti kapatır, kendi sesin gitmeye devam eder ve mikrofon açık kalır. | 3. adım, öncelikli |
+| Mikrofonun giriş seviyesi ve kırpılma uyarısı. Ölçülüyor, pencerede gösterilmiyor. | 3. adım |
+| Genel kısayollar, çakışma uyarısı | 3. adım |
+| Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur | 3. adım |
+| İngilizce, ilk açılış yardımı, Hakkında ve lisanslar | 3. adım |
+| Ayar dosyası okuyucusuna bozuk girdi testi (fuzzing) | Dosya eklenince |
+| Gecikmenin p50, p95 ve en yüksek değeri; bugün yalnızca son değer var | Kabloyla ölçümde |
+| Kurulum, kaldırma, güncelleme, yayın hattı, SBOM ve köken belgesi | 4. adım |
+| GitHub'ın iş akışı kilit dosyası; GitHub bunu SHA sabitlemeden güçlü sayıyor | 4. adım |
+
+## Gerçek aygıtta denenmedi
+
+VB-CABLE yolu, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
+
+## Rapordan ayrıldığımız yerler
+
+- **İmzalı güncelleme bildirimi:** gerekmez. Program kendisi dosya indirmez ve kurmaz; yeni sürümü söyler, kullanıcı GitHub'dan indirir.
+- **5-10 ms'lik bloklar gecikmeyi çözer:** tek başına çözmez. Blok zaten 10 ms. En büyük pay motorun 50 ms'sidir, çünkü kalın sesin perdesini bulmak o kadar ses ister. Sonra çıkış (yaklaşık 32 ms) ve bekletme (15 ms) gelir.
+- **Beş ayrı pakete bölmek:** gerekmez. Ses işleme, aygıt ve pencere zaten ayrı klasörlerdedir.
+- **Ayrı gürültü kapısı:** şimdilik yok. Gürültü azaltma var ve kapatılabiliyor; kapı hece yutabilir.
+- **"RST sanal mikrofonu":** böyle bir aygıt olmayacak. Discord'da görünen ad "CABLE Output"tur ve program bunu yazar.
+- **`cargo audit`:** ayrıca gerekmez, `cargo-deny` aynı açık listesine bakar.
+
+## Kaynağından doğrulananlar
+
+- VB-CABLE'ın temel paketi kurulumumuza konabilir, sessiz kurulabilir. `www.vb-cable.com` ve bağış usulü olduğu yazılmalıdır. Şirket ve kurumlara dağıtan, lisans satın almalıdır. A+B ve C+D pakete konamaz ([koşullar](https://vb-audio.com/Services/licensing.htm)).
+- Windows 10 1607'den beri yeni çekirdek sürücülerini Microsoft'un imzalaması gerekir ([kural](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-)).
+- BlackHole'un kaynağı GPL-3.0'dır, ama hazır kurulum dosyası, adı ve logosu için bütün haklar saklıdır ([lisans](https://github.com/ExistentialAudio/BlackHole/blob/master/LICENSE)). macOS sürümünde izinsiz pakete konamaz.
