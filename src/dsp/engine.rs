@@ -63,7 +63,9 @@ impl Engine {
     }
 
     pub fn process(&mut self, block: &mut Block) {
-        // Aygıttan gelen tek bir bozuk sayı süzgeçlerde kalıp sesi sonsuza dek bozardı.
+        // Tek bir bozuk sayı süzgeçlerde kalıp sesi sonsuza dek bozardı. Ayrıca gürültü
+        // kütüphanesinin altındaki easyfft 0.4.2, NaN görünce tanımsız davranışa giriyor.
+        // Bu satır kaldırılırsa `broken_samples_do_not_poison_the_engine` çöker.
         for x in block.iter_mut() {
             *x = if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
         }

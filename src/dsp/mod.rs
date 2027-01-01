@@ -2,14 +2,14 @@
 //! Her parça `process` ile bloğu yerinde değiştirir ve o sırada bellek ayırmaz.
 
 mod biquad;
-pub mod denoise;
+mod denoise;
 pub mod effects;
 pub mod engine;
-pub mod limiter;
-pub mod pitch;
+mod limiter;
 pub mod psola;
 #[cfg(test)]
 mod testsig;
+mod tracker;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 /// 10 ms. Gürültü azaltma kütüphanesinin kare boyu da budur.

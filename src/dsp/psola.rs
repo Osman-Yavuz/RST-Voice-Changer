@@ -3,7 +3,7 @@
 //! Ses, perdenin periyoduna göre tanelere bölünür. Taneleri sıklaştırmak perdeyi
 //! yükseltir; her tanenin kendisini sıkıştırmak ağız boşluğunu küçültür.
 
-use super::pitch::{Estimate, PitchTracker, UNVOICED};
+use super::tracker::{Estimate, PitchTracker, UNVOICED};
 use super::{BLOCK, Block, SAMPLE_RATE};
 use std::f64::consts::PI;
 
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn fixed_pitch_is_monotone() {
         let y = run(Pitch::Fixed(110.0), 0.0, &glide(100.0, 200.0, 1000.0, 2.0));
-        for part in y[9600..].chunks_exact(9600) {
+        for part in y[9600..].as_chunks::<9600>().0 {
             let found = f0_of(part).expect("perde kayboldu");
             assert!((107.0..113.0).contains(&found), "{found}");
         }
@@ -224,7 +224,7 @@ mod tests {
         for f0 in [55.0, 700.0] {
             for st in [-9.0, 0.0, 11.0] {
                 let y = &run(Pitch::Shift(st), 0.0, &voice(f0, 1000.0, 1.0))[9600..];
-                for part in y.chunks_exact(2400) {
+                for part in y.as_chunks::<2400>().0 {
                     assert!(rms(part) > 0.25 * rms(y), "{f0} Hz {st}: {}", rms(part) / rms(y));
                 }
             }

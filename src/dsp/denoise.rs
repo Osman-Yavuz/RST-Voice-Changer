@@ -1,4 +1,5 @@
 //! Gürültü azaltma. Açık da kapalı da olsa sesi tam bir blok geciktirir.
+//! Yalnızca `Engine` çağırır; giriş -1..1 aralığında ve sonlu olmalıdır.
 
 use super::{BLOCK, Block, fade};
 use nnnoiseless::DenoiseState;

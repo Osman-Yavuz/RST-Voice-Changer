@@ -97,7 +97,7 @@ mod tests {
 
     fn track(x: &[f32]) -> Vec<Estimate> {
         let mut t = PitchTracker::new();
-        x.chunks_exact(BLOCK).map(|b| t.push(b.try_into().unwrap())).collect()
+        x.as_chunks::<BLOCK>().0.iter().map(|b| t.push(b)).collect()
     }
 
     #[test]

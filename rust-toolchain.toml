@@ -1,0 +1,4 @@
+# Derleyici her yerde aynı olsun: bilgisayarda, GitHub'da ve yayınlanan dosyada.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]
