@@ -4,6 +4,7 @@
 mod biquad;
 pub mod limiter;
 pub mod pitch;
+pub mod psola;
 #[cfg(test)]
 mod testsig;
 
