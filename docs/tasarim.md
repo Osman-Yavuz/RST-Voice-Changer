@@ -57,25 +57,24 @@ Pencere bir karakter seçme ekranıdır: her sesin bir yüzü ve bir rengi vard�
 ```
  Mikrofon [ Realtek v ]  Çıkış [ CABLE Input v ]  [x] Gürültüyü azalt  [ ] Kendimi duy
 
- Dev                                            ^         ^
+ [ Dev                 v ]                      ^         ^
  Sesin değişiyor                              (  o     o   )
  Perde     ──●─────┼───────  9 kalın          (   \_____/   )   konuştukça ağzı açılır
  Karakter  ●───────┼───────  5 iri            (             )
  [ Sustur ]  [ Efekti kapat ]
  Discord'da mikrofon olarak CABLE Output'u seç.
-┌──────────┬───────┬──────┬─────┬────────┬───────┬────────┬────────┐
-│Kendi     │ Kalın │ İnce │ Dev │ Sincap │ Robot │ Telsiz │ Mağara │
-└──────────┴───────┴──────┴─────┴────────┴───────┴────────┴────────┘
 ```
 
 Görünüşün kuralları:
 
+- **Ses, adına tıklanınca açılan menüden seçilir.** Her ses kendi renginde bir satırdır: yüzü, adı
+  ve kısa tarifi. Ok tuşları, Enter ve Esc ile de kullanılır; sığmazsa kayar.
 - **Seviye göstergesi karakterin ağzıdır:** ses geldikçe açılır. Gözleri fareyi izler. Perde ve
   Karakter sürgüleri başını uzatır, büyütür ya da küçültür.
 - **Pencerenin rengi çalan sesin rengidir.** Ses değişmiyorken renk çekilir ve karakter uyur. Renk
   tek başına kullanılmaz; adın altındaki başlık aynı şeyi yazıyla söyler.
 - **Her boya uyar.** Pencere 1180x760 açılır, 380x420'ye kadar küçülür. 860 noktadan genişse yazılar
-  yüzün yanında, darsa altındadır; 640'tan darsa sesler iki sıraya bölünür. Sığmayan pencere kayar.
+  yüzün yanında, darsa altındadır. Sığmayan pencere kayar.
   Denetimlerin taşmadığı ve üst üste binmediği yedi ayrı boyda testle denetlenir.
 - Yüzler resim dosyası değildir, kodla çizilir; her boyda keskindir ve dışarıdan dosya gelmez.
 - Yazı tipi Windows ile gelen Segoe UI'dır, adlar onun en kalın hâliyle yazılır.

@@ -2,7 +2,7 @@
 //! Ölçüler başın yarı yüksekliğine göredir: (0, 0) yüzün ortası, (0, 1) çenedir.
 
 use eframe::egui::epaint::{PathShape, PathStroke, QuadraticBezierShape};
-use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
+use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use std::f32::consts::{PI, TAU};
 
 const WHITE: Color32 = Color32::from_rgb(0xFF, 0xFB, 0xF4);
@@ -341,11 +341,6 @@ fn cave(d: &Pen, back: Color32) {
         let look = d.mood.look * 0.05;
         d.oval((x + look.x, y + look.y), (0.06, 0.12 * d.mood.eyes), DARK);
     }
-}
-
-/// Odak çerçevesi; her renkte görünür.
-pub fn ring(p: &Painter, rect: Rect, ink: Color32) {
-    p.rect_stroke(rect.shrink(4.0), 6.0, Stroke::new(3.0, ink), StrokeKind::Inside);
 }
 
 /// Gözlerin, verilen noktaya bakış yönü.

@@ -1,4 +1,4 @@
-//! Pencere. Bir karakter seçme ekranı: üstte seçili ses sahnede, altta bütün sesler.
+//! Pencere. Seçili ses sahnededir; adına tıklayınca bütün sesler bir menüde açılır.
 #![forbid(unsafe_code)]
 
 mod app;
@@ -18,8 +18,8 @@ use crate::win::TITLE;
 pub use app::{Start, run};
 use eframe::egui::{
     self, Align, Align2, Button, CentralPanel, Checkbox, Color32, ComboBox, CursorIcon, FontId,
-    Frame, Layout, Rect, RichText, Role, ScrollArea, Sense, Slider, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Frame, Layout, Popup, Rect, RichText, Role, ScrollArea, Sense, Slider, Stroke, Ui, UiBuilder,
+    WidgetInfo, pos2, vec2,
 };
 use faces::Mood;
 use std::ops::RangeInclusive;
@@ -27,8 +27,6 @@ use theme::Tone;
 
 /// Bu genişlikten sonra yazılar yüzün yanına geçer.
 const WIDE: f32 = 860.0;
-/// Bu genişliğin altında sesler iki sıraya bölünür.
-const ONE_ROW: f32 = 640.0;
 const SWITCH: egui::Vec2 = vec2(128.0, 46.0);
 /// Motorun kabul ettiği aralıklar, yarım ses. Robotun sabit perdesi 70 Hz'in altına inmez.
 const PITCH: RangeInclusive<f32> = -12.0..=12.0;
@@ -43,6 +41,20 @@ fn preset_tune(p: &Preset) -> Tune {
 
 fn pitch_range(p: &Preset) -> RangeInclusive<f32> {
     if let Pitch::Shift(_) = p.pitch { PITCH } else { ROBOT }
+}
+
+/// Menüde adın altında yazan tarif.
+fn says(id: &str) -> &'static str {
+    match id {
+        "kalin" => "Tok ve derin",
+        "ince" => "Tiz ve hafif",
+        "dev" => "Çok kalın, kocaman",
+        "sincap" => "Çok ince, çizgi film gibi",
+        "robot" => "Tek perdede, makine gibi",
+        "telsiz" => "Telsizden gelir gibi",
+        "magara" => "Derinden ve yankılı",
+        _ => "Değişmeden gider",
+    }
 }
 
 /// Pencerenin gösterdiği ve değiştirdiği her şey. Sese yalnızca `App` dokunur.
@@ -211,24 +223,17 @@ impl Screen {
         let w = view.x;
         let wide = w >= WIDE;
         let edge = (w * 0.036).clamp(18.0, 52.0);
-        let (columns, tile) = if w >= ONE_ROW {
-            (8, (view.y * 0.235).clamp(92.0, 210.0).min(w / 8.0 * 1.25))
-        } else {
-            (4, (w / 4.0).clamp(88.0, 128.0))
-        };
-        let roster = tile * (8 / columns) as f32;
         let gap = 18.0;
         let least = if wide { self.about } else { self.about + 130.0 };
-        let height = view.y.max(edge.min(28.0) + self.bar + least + roster + 2.0 * gap);
+        let height = view.y.max(edge.min(28.0) + self.bar + least + 2.0 * gap);
         let (page, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
-        let stage = page.with_max_y(page.bottom() - roster);
 
-        let inner = stage.shrink2(vec2(edge, edge.min(28.0)));
+        let inner = page.shrink2(vec2(edge, edge.min(28.0)));
         let bar = self.part(ui, inner, "bar", |s, ui| {
             s.news(ui);
             s.devices(ui, w);
         });
-        let rest = inner.with_min_y(inner.top() + bar + gap).with_max_y(stage.bottom());
+        let rest = inner.with_min_y(inner.top() + bar + gap).with_max_y(page.bottom());
         let (face, about) = if wide {
             let words = (rest.width() * 0.42).clamp(340.0, 560.0);
             let top = rest.top() + ((rest.height() - gap - self.about) * 0.42).max(0.0);
@@ -242,11 +247,6 @@ impl Screen {
         };
         self.star(ui, face.intersect(page), wide);
         let about = self.part(ui, about, "about", |s, ui| s.about(ui, view));
-        for voice in 0..PRESETS.len() {
-            let size = vec2(w / columns as f32, tile);
-            let at = vec2((voice % columns) as f32 * size.x, (voice / columns) as f32 * size.y);
-            self.tile(ui, Rect::from_min_size(stage.left_bottom() + at, size), voice);
-        }
         if (bar - self.bar).abs() > 0.5 || (about - self.about).abs() > 0.5 {
             (self.bar, self.about) = (bar, about);
             ui.ctx().request_repaint();
@@ -343,21 +343,16 @@ impl Screen {
     fn about(&mut self, ui: &mut Ui, view: egui::Vec2) {
         ui.spacing_mut().item_spacing.y = 4.0;
         let wide = view.x >= WIDE;
-        let preset = &PRESETS[self.voice];
-        let full = ui.available_width();
-        let room = if wide { full } else { full - SWITCH.x - 12.0 };
-        // Uzun adlar da tek satırda kalır.
-        let size = (view.x * 0.075)
-            .clamp(44.0, 96.0)
-            .min((view.y * 0.115).max(44.0))
-            .min(room / preset.name.chars().count() as f32 * 1.75);
+        // Orta boyda Sustur menünün yanına geçer, yoksa kaydırmadan görünmezdi.
+        let beside = !wide && ui.available_width() >= 440.0;
         ui.horizontal(|ui| {
-            let name = RichText::new(preset.name).font(theme::display(size));
-            ui.label(name.line_height(Some(size * 1.14)));
-            if !wide {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.mute(ui));
+            let room = ui.available_width() - if beside { SWITCH.x + 12.0 } else { 0.0 };
+            self.picker(ui, if wide { room.min(440.0) } else { room }, view);
+            if beside {
+                self.mute(ui);
             }
         });
+        ui.add_space(6.0);
         ui.heading(self.headline());
         if let State::Waiting(problem) = &self.state {
             ui.label(problem.text());
@@ -367,12 +362,10 @@ impl Screen {
         }
         ui.add_space(8.0);
         self.sliders(ui, wide, view.y < 620.0);
-        if wide {
-            ui.add_space(8.0);
-        }
+        ui.add_space(8.0);
         // Sığmayan düğme alt satıra geçer.
         ui.horizontal_wrapped(|ui| {
-            if wide {
+            if !beside {
                 self.mute(ui);
             }
             self.bypass(ui);
@@ -456,50 +449,102 @@ impl Screen {
         }
     }
 
-    /// Alttaki ses kutusu. Seçili olanın rengi sahneyle birleşir.
-    fn tile(&mut self, ui: &mut Ui, rect: Rect, voice: usize) {
-        let preset = &PRESETS[voice];
-        let chosen = self.voice == voice;
-        let r = ui.interact(rect, ui.scope_id().with(preset.id), Sense::click());
+    /// Seçili sesin adı. Tıklayınca bütün sesler altında açılır.
+    fn picker(&mut self, ui: &mut Ui, wide: f32, view: egui::Vec2) {
+        let preset = &PRESETS[self.voice];
+        // Uzun adlar da tek satırda kalır.
+        let text = (view.y * 0.085)
+            .clamp(32.0, 56.0)
+            .min((wide - 92.0) / preset.name.chars().count() as f32 * 1.75);
+        let tall = (view.y * 0.125).clamp(60.0, 88.0);
+        let (rect, r) = ui.allocate_exact_size(vec2(wide, tall), Sense::click());
+        let r = r.on_hover_cursor(CursorIcon::PointingHand);
+        r.widget_info(|| WidgetInfo {
+            current_text_value: Some(preset.name.into()),
+            ..WidgetInfo::labeled(Role::ComboBox, true, "Ses")
+        });
+        let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r));
+        let (p, tone) = (ui.painter(), self.shade);
+        let lit = open || r.hovered() || r.has_focus();
+        let (fill, line) = if lit { (0.16, 1.0) } else { (0.08, 0.62) };
+        let stroke = Stroke::new(if r.has_focus() { 3.0 } else { 1.5 }, tone.mix(line));
+        p.rect(rect, 16.0, tone.mix(fill), stroke, egui::StrokeKind::Inside);
+        let at = pos2(rect.left() + 20.0, rect.center().y - text * 0.05);
+        p.text(at, Align2::LEFT_CENTER, preset.name, theme::display(text), tone.ink);
+        // Açıkken yukarı, kapalıyken aşağı bakan ok.
+        let (at, up) = (pos2(rect.right() - 36.0, rect.center().y), if open { -5.0 } else { 5.0 });
+        let arrow = [at + vec2(-11.0, -up), at + vec2(0.0, up), at + vec2(11.0, -up)];
+        p.add(egui::Shape::line(arrow.to_vec(), Stroke::new(4.0, tone.ink)));
+
+        let window = ui.ctx().content_rect();
+        let room = (window.bottom() - rect.bottom()).max(rect.top() - window.top()) - 34.0;
+        let row = (room / 8.0).clamp(46.0, 58.0);
+        let fresh = r.clicked() && !open;
+        let frame = Frame::new()
+            .fill(theme::tone("").ink)
+            .corner_radius(16)
+            .inner_margin(3)
+            .shadow(ui.visuals().popup_shadow);
+        Popup::menu(&r).frame(frame).gap(6.0).width(wide - 6.0).show(|ui| {
+            ui.set_width(wide - 6.0);
+            // Açılır pencere kendiliğinden 400 noktada keserdi.
+            ui.set_max_height(room.max(row * 2.5));
+            ScrollArea::vertical().show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for voice in 0..PRESETS.len() {
+                    self.row(ui, vec2(wide - 6.0, row), voice, fresh);
+                }
+            });
+        });
+    }
+
+    /// Menüdeki bir ses: kendi renginde bir satır, yüzü, adı ve tarifi.
+    fn row(&mut self, ui: &mut Ui, size: egui::Vec2, voice: usize, fresh: bool) {
+        let (preset, chosen) = (&PRESETS[voice], self.voice == voice);
+        let tone = theme::tone(preset.id);
+        let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+        let r = r.on_hover_cursor(CursorIcon::PointingHand);
         r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, preset.name));
-        let tone = if chosen { self.shade } else { theme::tone(preset.id) };
-        // Komşu kutuların arasında kenar yumuşatmasından çizgi kalmasın.
+        if chosen && fresh {
+            // Ok tuşları seçili sesten başlar.
+            r.request_focus();
+            r.scroll_to_me(Some(Align::Center));
+        }
+        let near = r.hovered() || r.has_focus();
+        let round = |on: bool| if on { 13 } else { 0 };
+        let (top, low) = (round(voice == 0), round(voice == PRESETS.len() - 1));
+        let corners = egui::CornerRadius { nw: top, ne: top, sw: low, se: low };
+        // Komşu satırların arasında kenar yumuşatmasından çizgi kalmasın.
         let whole = Rect::from_min_max(rect.min.round(), rect.max.round());
         let p = ui.painter().with_clip_rect(whole.intersect(ui.clip_rect()));
-        p.rect_filled(whole, 0.0, tone.back);
+        p.rect_filled(whole, corners, if near { tone.mix(0.12) } else { tone.back });
 
-        let near = ui.ctx().animate_bool_responsive(r.id.with("near"), r.hovered() || chosen);
-        let text = (rect.width() * 0.125).clamp(13.0, 19.0);
-        let foot = text * 2.3;
-        let size = ((rect.height() - foot) / 2.9).min(rect.width() / 3.1);
-        let low = if matches!(preset.id, "telsiz" | "robot" | "ince") { 1.02 } else { 1.14 };
-        let size = if matches!(preset.id, "telsiz" | "ince") { size * 0.9 } else { size };
-        let middle = pos2(rect.center().x, rect.bottom() - foot - size * (low + 0.14 * near));
-        let mood =
-            Mood { mouth: if r.hovered() && !chosen { 0.5 } else { 0.0 }, ..Mood::default() };
-        faces::draw(&p, preset.id, middle, size, mood, tone.back);
-        let name = p.text(
-            pos2(rect.center().x, rect.bottom() - foot * 0.52),
-            Align2::CENTER_CENTER,
-            preset.name,
-            FontId::proportional(text),
-            tone.ink,
-        );
+        let small = matches!(preset.id, "telsiz" | "ince");
+        let face = size.y * if small { 0.34 } else { 0.38 };
+        let lift = ui.ctx().animate_bool_responsive(r.id.with("near"), near) * 3.0;
+        let middle = pos2(rect.left() + 44.0, rect.center().y + size.y * 0.08 - lift);
+        let mood = Mood { mouth: if near { 0.5 } else { 0.0 }, ..Mood::default() };
+        faces::draw(&p, preset.id, middle, face, mood, tone.back);
+
+        let x = rect.left() + 88.0;
+        let write = |y: f32, side: Align2, text: &str, size: f32| {
+            p.text(pos2(x, rect.center().y + y), side, text, FontId::proportional(size), tone.ink);
+        };
+        write(3.0, Align2::LEFT_BOTTOM, preset.name, 18.0);
+        write(2.0, Align2::LEFT_TOP, says(preset.id), 14.0);
         if chosen {
-            let line = Rect::from_center_size(
-                pos2(name.center().x, whole.bottom() - 4.0),
-                vec2(name.width(), 4.0),
-            );
-            p.rect_filled(line, 2.0, tone.ink);
+            let at = pos2(rect.right() - 32.0, rect.center().y);
+            let tick = vec![at + vec2(-9.0, 0.0), at + vec2(-2.0, 7.0), at + vec2(10.0, -8.0)];
+            p.add(egui::Shape::line(tick, Stroke::new(4.0, tone.ink)));
         }
-        if r.has_focus() {
-            faces::ring(&p, whole, tone.ink);
+        if r.clicked() {
+            // Fareyle tıklayınca menü kendiliğinden kapanır, Enter ile kapanmaz.
+            ui.close();
+            if !chosen {
+                self.voice = voice;
+                self.rise = 1.0;
+            }
         }
-        if r.clicked() && !chosen {
-            self.voice = voice;
-            self.rise = 1.0;
-        }
-        r.on_hover_cursor(CursorIcon::PointingHand);
     }
 }
 
@@ -636,6 +681,7 @@ mod tests {
     use super::*;
     use crate::audio::devices::Problem;
     use crate::hotkey::Hotkey;
+    use eframe::egui::Key;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
@@ -657,9 +703,17 @@ mod tests {
         (1900.0, 1000.0),
     ];
 
-    /// Seçili sesin adı sahnede de yazar; burada alttaki kutusu aranır.
-    fn tile_of(h: &Harness<'static, Screen>, name: &str) -> Rect {
-        h.get_by_role_and_label(egui::accesskit::Role::RadioButton, name).rect()
+    const ROW: egui::accesskit::Role = egui::accesskit::Role::RadioButton;
+
+    fn rows(h: &Harness<'static, Screen>) -> Vec<Rect> {
+        h.query_all_by_role(ROW).map(|n| n.rect()).collect()
+    }
+
+    /// Menüyü açıp sesi seçer.
+    fn pick(h: &mut Harness<'static, Screen>, name: &str) {
+        click(h, "Ses");
+        h.get_by_role_and_label(ROW, name).click();
+        h.run_steps(20);
     }
 
     pub(super) fn window(screen: Screen) -> Harness<'static, Screen> {
@@ -691,7 +745,7 @@ mod tests {
     fn a_click_on_a_name_changes_the_voice_and_its_sliders() {
         let mut h = window(Screen { state: running(), ..Default::default() });
         h.get_by_label("Kendi sesin gidiyor");
-        click(&mut h, "Dev");
+        pick(&mut h, "Dev");
         assert_eq!(h.state().params().pitch, Pitch::Shift(-9.0));
         assert_eq!(h.state().params().formant, -5.0);
         h.get_by_label("Sesin değişiyor");
@@ -744,9 +798,9 @@ mod tests {
                     window_of(vec2(w, height), Screen { voice, state, ..Default::default() });
                 h.state_mut().tunes[voice].pitch += 1.0;
                 h.run_steps(20);
-                let mut seen: Vec<(String, Rect)> =
-                    PRESETS.iter().map(|p| (p.name.to_owned(), tile_of(&h, p.name))).collect();
+                let mut seen: Vec<(String, Rect)> = Vec::new();
                 for name in [
+                    "Ses",
                     "Sustur",
                     "Efekti kapat",
                     "İlk hâline döndür",
@@ -772,19 +826,65 @@ mod tests {
     fn nothing_scrolls_at_usual_sizes() {
         for (w, height) in [(1180.0, 760.0), (1000.0, 540.0), (700.0, 860.0), (1900.0, 1000.0)] {
             let h = window_of(vec2(w, height), Screen { state: running(), ..Default::default() });
-            let low = tile_of(&h, "Mağara").bottom();
+            let low = h.get_by_label_contains("Gecikme").rect().bottom();
             // Deneme penceresinin 8 noktalık kendi kenarı vardır.
-            assert!(
-                (low - (height - 8.0)).abs() < 1.0,
-                "{w}x{height}: sesler {low} noktasında bitiyor"
-            );
+            assert!(low <= height - 8.0, "{w}x{height}: yazılar {low} noktasında bitiyor");
+        }
+    }
+
+    #[test]
+    fn the_menu_lists_every_voice_and_closes_when_one_is_chosen() {
+        let mut h = window(Screen { state: running(), ..Default::default() });
+        assert!(rows(&h).is_empty());
+        click(&mut h, "Ses");
+        // Olağan boyda hepsi kaydırmadan görünür.
+        let seen = rows(&h);
+        assert_eq!(seen.len(), PRESETS.len());
+        assert!(seen.iter().all(|r| r.bottom() < 752.0), "{seen:?}");
+        h.get_by_role_and_label(ROW, "Mağara").click();
+        h.run_steps(20);
+        assert_eq!(h.state().voice, 7);
+        assert!(rows(&h).is_empty());
+    }
+
+    /// Ok tuşları seçili sesten başlar, Enter seçer, Esc değiştirmeden kapatır.
+    #[test]
+    fn the_menu_works_from_the_keyboard() {
+        let mut h = window(Screen { voice: 3, state: running(), ..Default::default() });
+        h.get_by_label("Ses").focus();
+        for key in [Key::Enter, Key::ArrowDown, Key::Enter] {
+            h.key_press(key);
+            h.run_steps(20);
+        }
+        assert_eq!(h.state().voice, 4);
+        assert!(rows(&h).is_empty());
+        click(&mut h, "Ses");
+        h.key_press(Key::Escape);
+        h.run_steps(20);
+        assert_eq!((h.state().voice, rows(&h).len()), (4, 0));
+    }
+
+    /// Sığmayan menü kayar; ilk açılışta seçili ses görünür ve satırlar yana taşmaz.
+    #[test]
+    fn the_menu_shows_the_chosen_voice_at_every_size() {
+        for (w, height) in SIZES {
+            for voice in [0, 7] {
+                let screen = Screen { voice, state: running(), ..Default::default() };
+                let mut h = window_of(vec2(w, height), screen);
+                h.get_by_label("Ses").scroll_to_me();
+                h.run_steps(20);
+                click(&mut h, "Ses");
+                let r = h.get_by_role_and_label(ROW, PRESETS[voice].name).rect();
+                let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(w, height));
+                assert!(inside.contains_rect(r), "{w}x{height} {voice}: {r:?}");
+            }
         }
     }
 
     #[test]
     fn the_window_takes_the_colour_of_the_voice_only_while_it_sounds() {
         let mut h = window(Screen { state: running(), ..Default::default() });
-        click(&mut h, "Sincap");
+        pick(&mut h, "Sincap");
         assert_eq!(h.state().shade, theme::tone("sincap"));
         click(&mut h, "Efekti kapat");
         assert_eq!(h.state().shade, theme::ASLEEP);
