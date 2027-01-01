@@ -1,6 +1,6 @@
 # Tasarım
 
-Durum: 1 Ocak 2027'de onaylandı. Sesi ulaştırma yolu: VB-CABLE (A).
+Durum: 1 Ocak 2027'de onaylandı. Sesi ulaştırma yolu: VB-CABLE (A). Aynı gün, VB-CABLE'ın bizim kurulum dosyamızla gelmesine karar verildi.
 
 ## Neden
 
@@ -31,17 +31,24 @@ Zor kısım sesi değiştirmek değil, değişen sesi Discord'a mikrofon olarak 
 | | A. Hazır sanal kablo (seçildi) | B. Windows ses motoruna efekt (APO) | C. Kendi sürücümüz |
 | --- | --- | --- | --- |
 | Bizim programın yetkisi | Normal kullanıcı | Yönetici | Yönetici ve çekirdek |
-| Sistemde değiştirdiğimiz | Hiçbir şey | Ses hizmetine imzasız DLL ve kayıt defteri | Windows çekirdeğine sürücü |
-| Kullanıcının işi | VB-CABLE'ı bir kez kurar, yeniden başlatır, Discord'da mikrofon seçer | Yalnızca bizim kurulum | Yalnızca bizim kurulum |
+| Sisteme kurulan | VB-Audio'nun kendi sürücüsü | Ses hizmetine imzasız DLL ve kayıt defteri | Windows çekirdeğine sürücü |
+| Kullanıcının işi | Bizim kurulum, yeniden başlatma, Discord'da mikrofon seçimi | Yalnızca bizim kurulum | Yalnızca bizim kurulum |
 | Hatamızın etkisi | Yalnızca bizim program kapanır | Bütün bilgisayarın sesi etkilenebilir | Mavi ekran |
-| Maliyet | Yok | Yok | EV sertifikası ve Microsoft onayı |
+| Maliyet | Ücretsiz; adı ve bağış yolu gösterilmeli | Yok | EV sertifikası ve Microsoft onayı |
 | Zayıf yanı | VB-CABLE kapalı kaynak; program kapalıyken karşı taraf seni duymaz | İmzasız yüklenip yüklenmediği belirsiz, antivirüs uyarısı olasılığı yüksek | Tek kişilik proje için ağır |
 
 **Seçilen: A.** Amacımız güven. "Yönetici izni ver, ses sistemine imzasız dosya koyayım" diyen bir program, kaçındığımız programlara benzer. A'da bizim program sıradan bir program olarak kalır. Linux'ta PipeWire sanal mikrofonu sürücüsüz verir, macOS'ta da hazır bir kablo kullanılır; yani aynı yapı üç sistemde de çalışır.
 
 B tamamen kapanmıyor: ses motoru çıkıştan bağımsız yazılır. İleride dosyalarımız imzalanırsa isteğe bağlı bir seçenek olarak denenebilir.
 
-VB-CABLE'ı paketimize koymayız ve kendimiz indirmeyiz. Program kablo yoksa bunu söyler ve "VB-CABLE sayfasını aç" düğmesiyle üreticinin kendi sitesini açar. VB-CABLE bağış usulüyle ücretsizdir ([koşulları](https://vb-audio.com/Services/licensing.htm)).
+### VB-CABLE bizim kurulumla gelir
+
+Kullanıcı tek dosya indirir, başka program aramaz. VB-Audio'nun [koşulları](https://vb-audio.com/Services/licensing.htm) temel VB-CABLE paketinin değiştirilmeden başka programların kurulumuna konmasına izin veriyor. Şartı, kullanıcının bunun VB-Audio'nun bağış usulü programı olduğunu görmesi ve destek olabilmesi.
+
+- Kurulumda ayrı ve görünür bir adımdır: "VB-CABLE, VB-Audio'nun ücretsiz sanal ses kablosu. Kaynak kodu kapalıdır." Yanında üreticinin sitesi ve bağış bağlantısı durur. Aynı bilgi programın "Hakkında" bölümünde ve README'de de vardır.
+- Kablo zaten kuruluysa adım atlanır. Kullanıcı kutuyu kaldırıp kablosuz da kurabilir; program o zaman kablonun eksik olduğunu söyler ve kurulumu yeniden açmasını ister.
+- Yönetici izni yalnızca bu adımda, VB-Audio'nun kendi kurulumu için istenir.
+- Paket depoda durmaz. Yayın sırasında üreticinin sitesinden alınır; SHA-256 özeti ve dijital imzası beklenenle aynı değilse yayın durur.
 
 ## Kullanıcı ne görür
 
@@ -59,7 +66,7 @@ VB-CABLE'ı paketimize koymayız ve kendimiz indirmeyiz. Program kablo yoksa bun
  [x] Gürültüyü azalt      [ ] Kendimi duy (kulaklık tak)
 ```
 
-- İlk açılışta üç adımlı yardım: mikrofonunu seç, kabloyu kur, Discord'da "CABLE Output" seç.
+- İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç.
 - "Kapalı" sessizlik demek değildir: sesin değişmeden geçer. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
 - Genel kısayol sesi açıp kapatır. Kısayol `RegisterHotKey` ile alınır, klavye dinlenmez.
 - "Kendimi duy" her açılışta kapalıdır; hoparlörle açılırsa ses çınlar.
@@ -72,7 +79,7 @@ VB-CABLE'ı paketimize koymayız ve kendimiz indirmeyiz. Program kablo yoksa bun
 | --- | --- |
 | Ses diske yazılmaz, hiçbir yere gönderilmez. Kayıt özelliği yoktur. | Kod ve ağ ölçümü |
 | Tek ağ bağlantısı: açılışta GitHub'a son sürüm sorusu. Kapatılabilir. | Tek dosya, `src/update.rs` |
-| Yönetici yetkisi, sürücü, hizmet, zamanlanmış görev yok. | Manifest ve kurulum testi |
+| Programımız yönetici yetkisi istemez; hizmeti ve zamanlanmış görevi yoktur. Kurulan tek sürücü VB-CABLE'dır, kurulumda sorulur. | Manifest ve kurulum testi |
 | Mikrofon yalnızca program açıkken kullanılır. Simgede ve pencerede görünür. | Windows'un mikrofon göstergesi |
 | DLL yalnızca System32'den yüklenir. | EasyPeek'teki sahte DLL testi |
 | Ayar dosyası sınırlı boyutta okunur, bağlantı izlenmeden yazılır. | Testler |
@@ -81,14 +88,20 @@ VB-CABLE'ı paketimize koymayız ve kendimiz indirmeyiz. Program kablo yoksa bun
 | Yayın yalnızca GitHub'da derlenir, sahibin onayıyla çıkar, köken belgesi ve SHA-256 taşır. | `gh attestation verify` |
 | Paketleyici ve gizleme yok. Antivirüs uyarısı çıkarsa gizlenmez, yazılır. | Sürüm notu |
 
-İlk sürümler kod imzası taşımayacak ve SmartScreen "bilinmeyen yayıncı" diyebilecek. Bu belgelerde açıkça yazılır. İlk sürümden sonra SignPath Foundation'a başvurulur.
+İlk sürümler kod imzası taşımayacak ve SmartScreen "bilinmeyen yayıncı" diyebilecek. Bu belgelerde açıkça yazılır.
+
+Ücretsiz imza veren SignPath Foundation, içinde kapalı kaynak parça bulunan projeleri kabul etmiyor ([koşulları](https://signpath.org/terms.html)). VB-CABLE pakette olduğu sürece bu yol büyük olasılıkla kapalıdır. Seçim 4. adımda yapılır:
+
+- **İmzasız kalmak:** ücretsiz, SmartScreen uyarısı sürer.
+- **Ücretli imza almak:** fiyatı ve Türkiye'den alınabilirliği araştırılmadı.
+- **Kabloyu pakete koymak yerine kurulum sırasında üreticiden indirmek:** kullanıcı yine tek dosya indirir, ama kurulum internet ister. SignPath'in bunu kabul edip etmeyeceği sorulmalı.
 
 ## Kurulum, kaldırma, güncelleme
 
 EasyPeek'in denenmiş yapısı alınır (Inno Setup, sabit sürüm ve özetle):
 
-- **Kurulum:** yönetici istemez. Dil, masaüstü ve Başlat kısayolu, Windows'la başlama seçenekleri vardır; kutular bilgisayarın o anki durumunu gösterir. Aynı klasördeki eski kurulum dosyalarını silmeyi önerir.
-- **Kaldırma:** programı, kısayolları ve başlangıç kaydını siler, ayarları silmeden önce sorar. VB-CABLE'a dokunmaz ve bunu söyler.
+- **Kurulum:** VB-CABLE adımı dışında yönetici istemez. Dil, masaüstü ve Başlat kısayolu, Windows'la başlama seçenekleri vardır; kutular bilgisayarın o anki durumunu gösterir. Aynı klasördeki eski kurulum dosyalarını silmeyi önerir.
+- **Kaldırma:** programı, kısayolları ve başlangıç kaydını siler, ayarları silmeden önce sorar. VB-CABLE'ı da kaldırmak isteyip istemediğini ayrıca sorar; başka programlar da kullanabileceği için kutu boş gelir.
 - **Güncelleme:** program yeni sürümü haber verir, "İndir" kurulum dosyasını tarayıcıda GitHub'dan indirir. Hiçbir şey kendiliğinden inmez ve kurulmaz. Ayarlar kalır.
 - **Fark:** EasyPeek'teki zorunlu sözleşme ekranı ban riski içindi. Burada öyle bir risk bilinmiyor, bu yüzden sözleşme ekranı konmaz; MIT lisansı yeterlidir.
 - Gerçek kurulum, güncelleme ve kaldırma her itişte GitHub'ın boş Windows makinesinde denenir.
@@ -125,3 +138,4 @@ Cargo'ya bağlı denetimler (testler, `cargo-deny`, Rust için CodeQL, yayın) 1
 - 80 ms hedefinin tutup tutmayacağı.
 - Hile korumalarının sanal kabloya tepkisi. Program oyunlara dokunmaz, ama denenmedi.
 - VB-CABLE'ın güvenliği üreticisine bağlıdır; kaynak kodu kapalıdır, biz denetleyemeyiz.
+- VB-CABLE kurulumunun sessiz çalışması, yeniden başlatmanın her zaman gerekip gerekmediği ve Windows'un varsayılan ses aygıtını değiştirip değiştirmediği.

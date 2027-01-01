@@ -2,7 +2,7 @@
 
 Tarih: 1 Ocak 2027. Burada yazan gecikme değerleri projelerin kendi beyanıdır; hiçbirini bu bilgisayarda ölçmedik.
 
-**Karar (1 Ocak 2027):** Yapay zekâ ile ses değiştirme yapılmayacak. Aşağıdaki yapay zekâ satırları yalnızca araştırma kaydıdır. Seçilen yol [tasarım belgesinde](tasarim.md).
+**Karar (1 Ocak 2027):** Yapay zekâ ile ses değiştirme yapılmayacak. Aşağıdaki yapay zekâ satırları yalnızca araştırma kaydıdır. Seçilen yol [tasarım belgesinde](tasarim.md). VB-CABLE bizim kurulum dosyamızla gelecek.
 
 ## Özet
 
