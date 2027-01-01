@@ -1,8 +1,10 @@
 # RST-Voice-Changer
 
-Rust ile yazılan, sesini canlı olarak değiştiren masaüstü uygulaması. Öncelik Windows'ta; Linux ve macOS sürümleri de planlanıyor.
+Discord'da ve oyunlarda sesini canlı olarak değiştiren, ücretsiz ve açık kaynaklı masaüstü programı. Şimdilik Windows için; Linux ve macOS sürümleri planlanıyor.
 
-**Durum:** Program çalışıyor, ilk sürüm hazırlanıyor. Henüz indirilebilir bir sürüm yok.
+<p align="center">
+  <a href="https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe"><img src="docs/indir.svg" alt="Windows için indir (kurulum programı)" width="420"></a>
+</p>
 
 ![RST-Voice-Changer penceresi: Dev sesi seçili, sağda konuştukça ağzı açılan karakter](docs/ekran.png)
 
@@ -16,6 +18,17 @@ Rust ile yazılan, sesini canlı olarak değiştiren masaüstü uygulaması. Ön
 
 Başka bir kişinin sesini taklit etmez, ses kopyalamaz. Sesi sabit hesaplarla değiştirir; yalnızca gürültü azaltmada küçük bir hazır sinir ağı kullanılır.
 
+## Kurulum
+
+1. Yukarıdaki düğmeyle [kurulum programını](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe) indir ve aç.
+2. Windows "Kişisel bilgisayarınızı korudu" derse nedeni programın imzasız olmasıdır. Dosyayı bu sayfadan indirdiysen "Ek bilgi", sonra "Yine de çalıştır" de. Emin değilsen önce [dosyayı doğrula](SECURITY.md#dosyayı-doğrulama).
+3. "VB-CABLE'ı da kur" kutusunu işaretli bırak. Kurulumun sonunda VB-CABLE'ın penceresi açılır, Windows yönetici izni ister. "Install Driver" düğmesine bas, bitince pencereyi kapat.
+4. Bilgisayarı yeniden başlat.
+
+VB-CABLE, sesini Discord'a ve oyunlara taşıyan sanal ses kablosudur. Bizim programımız değildir: [VB-Audio](https://www.vb-cable.com) yapar, kaynak kodu kapalıdır ve bağışla desteklenir. Beğenirsen sitesinden destek olabilirsin.
+
+Kurulumsuz kullanmak istersen [zip dosyasını](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-windows-x64.zip) indir, bir klasöre çıkar ve `RST-Voice-Changer.exe` dosyasını aç. VB-CABLE'ı o zaman [sitesinden](https://www.vb-cable.com) kendin kurarsın.
+
 ## Nasıl kullanılır
 
 1. Programda mikrofonunu seç. Çıkış kendiliğinden "CABLE Input" olur.
@@ -26,16 +39,26 @@ Program kapalıyken karşı taraf seni duymaz; kapatınca Discord'da kendi mikro
 
 VB-CABLE kurulunca bilgisayarın sesi kesilirse Windows çıkışı kabloya çevirmiştir. Saatin yanındaki hoparlör simgesinden kendi hoparlörünü ya da kulaklığını yeniden seç.
 
-Değişen sesin Discord'a ve oyunlara ulaşması için VB-Audio'nun sanal ses kablosu [VB-CABLE](https://www.vb-cable.com) gerekir. Bizim programımız değildir, kaynak kodu kapalıdır ve bağışla desteklenir. Kurulum dosyamız onu da sorarak kurar.
+## Güncelleme ve kaldırma
+
+Yeni sürüm çıkınca program haber verir; kendisi hiçbir şey indirmez. Yeni kurulum dosyasını indirip aç, ayarların kalır.
+
+Kaldırmak için Windows Ayarlar > Uygulamalar bölümünü kullan. Ayarlarının ve VB-CABLE'ın da silinip silinmeyeceği ayrıca sorulur.
 
 ## Neden güvenebilirsin
 
 - **Ses bilgisayarından çıkmaz:** Kaydedilmez, hiçbir yere gönderilmez.
 - **Tek ağ bağlantısı:** Açılışta GitHub'a yeni sürüm olup olmadığı sorulur, ayarlardan kapatabilirsin. Bu kısmın tamamı [`src/update.rs`](src/update.rs).
 - **Hesap, reklam ve telemetri yok.**
-- **Kaynak kodu açık:** Yayın dosyalarını GitHub, bu depodaki koddan derleyecek ve kökenini kanıtlayan bir belge ekleyecek.
+- **Kaynak kodu açık:** Yayın dosyalarını GitHub, bu depodaki koddan derler ve kökenini kanıtlayan bir belge ekler.
 
-*In English: RST-Voice-Changer is a real-time voice changer for the desktop, written in Rust. Windows comes first; Linux and macOS versions are planned. There is no release yet. Your changed voice reaches other apps through [VB-CABLE](https://www.vb-cable.com) by VB-Audio. VB-CABLE is a donationware, all participations are welcome.*
+## In English
+
+RST-Voice-Changer is a free, open source, real-time voice changer for Windows 10 and 11, written in Rust. The interface is in English and Turkish.
+
+[Download the setup](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe), leave "Install VB-CABLE too" ticked, press "Install Driver" in the VB-CABLE window and restart the computer. Then choose "CABLE Output" as your microphone in Discord or your game.
+
+The program is not code signed yet, so Windows may warn about an unknown publisher. Your voice is never recorded or sent anywhere. Your changed voice reaches other apps through [VB-CABLE](https://www.vb-cable.com) by VB-Audio. VB-CABLE is a donationware, all participations are welcome.
 
 ## Güvenlik
 

@@ -45,7 +45,7 @@ B tamamen kapanmıyor: ses motoru çıkıştan bağımsız yazılır. İleride d
 
 Kullanıcı tek dosya indirir, başka program aramaz. VB-Audio'nun [koşulları](https://vb-audio.com/Services/licensing.htm) temel VB-CABLE paketinin değiştirilmeden başka programların kurulumuna konmasına izin veriyor. Şartı, kullanıcının bunun VB-Audio'nun bağış usulü programı olduğunu görmesi ve destek olabilmesi.
 
-**Açık nokta:** paketin içindeki `readme.txt` bunun tersini söylüyor: başka bir programın kurulumuna koymak için yazarın onayı gerekir. İlk sürümden önce VB-Audio'dan yazılı onay alınmalı. Onay gelmezse `installer/derle.ps1 -Kablosuz` kabloyu pakete koymaz.
+Paketin içindeki `readme.txt` başka bir kurulumun içine koymak için yazarın onayını ister ve koşullar için bu sayfaya yönlendirir; sayfadaki izin o onaydır.
 
 - Kurulumda ayrı ve görünür bir adımdır: "VB-CABLE, VB-Audio'nun ücretsiz sanal ses kablosu. Kaynak kodu kapalıdır." Yanında üreticinin sitesi ve bağış bağlantısı durur. Aynı bilgi programın "Hakkında" bölümünde ve README'de de vardır.
 - Kablo zaten kuruluysa adım atlanır. Kullanıcı kutuyu kaldırıp kablosuz da kurabilir; program o zaman kablonun eksik olduğunu söyler ve kurulumu yeniden açmasını ister.

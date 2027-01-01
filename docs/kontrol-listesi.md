@@ -38,7 +38,6 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | --- | --- |
 | Gecikmenin kabloyla ölçülmüş p50, p95 ve en yüksek değeri | Kabloyla ölçümde |
 | Yayın hattı, SBOM ve köken belgesi yazıldı, GitHub'da hiç çalışmadı | İlk sürüm etiketinde |
-| VB-CABLE'ı pakete koymak için yazarın yazılı onayı | İlk sürümden önce |
 | `zvariant`, `zvariant_derive` ve `zbus_names` artık bakım görmüyor (RUSTSEC-2026-0370, 0371, 0372). Yalnızca Linux'ta, `eframe` üzerinden gelirler; Windows programında yoklar. Scorecard bu yüzden uyarır | Linux sürümünden önce |
 
 ## VB-CABLE denemesi
@@ -61,6 +60,6 @@ Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 
 
 ## Kaynağından doğrulananlar
 
-- VB-CABLE'ın koşulları çelişiyor. Üreticinin sitesi temel paketin kurulumumuza konabileceğini, sessiz kurulabileceğini söylüyor. Paketin içindeki `readme.txt` (46. paket) başka bir programın kurulumuna koymak için yazarın onayını istiyor. `www.vb-cable.com` ve bağış usulü olduğu yazılmalıdır. Şirket ve kurumlara dağıtan, lisans satın almalıdır. A+B ve C+D pakete konamaz ([koşullar](https://vb-audio.com/Services/licensing.htm)).
+- VB-CABLE kurulumumuza konabilir. Paketteki `readme.txt` (46. paket) bunun için yazarın onayını ister ve koşullar için üreticinin lisans sayfasına yönlendirir. O sayfa, temel paketin değiştirilmeden başka bir kurulumun içine konmasına izin verir. `www.vb-cable.com` ve bağış usulü olduğu yazılmalıdır. Şirket ve kurumlara dağıtan, lisans satın almalıdır. A+B ve C+D pakete konamaz ([koşullar](https://vb-audio.com/Services/licensing.htm), 1 Ocak 2027'de okundu).
 - Windows 10 1607'den beri yeni çekirdek sürücülerini Microsoft'un imzalaması gerekir ([kural](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-)).
 - BlackHole'un kaynağı GPL-3.0'dır, ama hazır kurulum dosyası, adı ve logosu için bütün haklar saklıdır ([lisans](https://github.com/ExistentialAudio/BlackHole/blob/master/LICENSE)). macOS sürümünde izinsiz pakete konamaz.

@@ -1,14 +1,12 @@
 # Güvenlik
 
-## Şu anki durum
+## Resmi indirme yeri
 
-RST-Voice-Changer henüz hiçbir sürüm yayınlamadı. Programı bu adla indirmeye sunan bir site görürsen dosya bizden değildir, çalıştırma.
+Sürümler yalnızca bu deponun [Releases](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases) sayfasında yayınlanır. Programı başka bir sitede görürsen dosya bizden değildir, çalıştırma.
 
-Sürümler yalnızca bu deponun [Releases](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases) sayfasında yayınlanacak.
+## Dosyayı doğrulama
 
-## İndirdiğin dosyayı doğrulama
-
-İlk sürümlerde kod imzası olmayacak; Windows "bilinmeyen yayıncı" diyebilir. Dosyanın bu depodaki koddan üretildiğini şöyle denetlersin:
+Program şimdilik imzasızdır; Windows "bilinmeyen yayıncı" diyebilir. Dosyanın bu depodaki koddan üretildiğini şöyle denetlersin ([GitHub CLI](https://cli.github.com) gerekir):
 
 ```powershell
 gh attestation verify RST-Voice-Changer-Kurulum-x64.exe -R Osman-Yavuz/RST-Voice-Changer
@@ -30,6 +28,6 @@ Kurulum dosyasındaki VB-CABLE paketi üreticisinin sitesinden alınır, SHA-256
 
 Güvenlik açığını herkese açık issue olarak yazma. [Buradan özel olarak bildir](https://github.com/Osman-Yavuz/RST-Voice-Changer/security/advisories/new).
 
-Açığı, düzeltme yayınlanana kadar gizli tut. Düzeltmeden sonra ayrıntılar bir güvenlik duyurusuyla açıklanır. İlk sürümden sonra yalnızca en son sürüm desteklenecek.
+Açığı, düzeltme yayınlanana kadar gizli tut. Düzeltmeden sonra ayrıntılar bir güvenlik duyurusuyla açıklanır. Yalnızca en son sürüm desteklenir.
 
-*In English: there is no release yet, so any download offered under this name is not ours. Releases will appear only on this repository's Releases page. Please report vulnerabilities privately through [this form](https://github.com/Osman-Yavuz/RST-Voice-Changer/security/advisories/new), not as a public issue, and keep them private until a fix is released.*
+*In English: releases appear only on this repository's Releases page; a download offered anywhere else is not ours. Please report vulnerabilities privately through [this form](https://github.com/Osman-Yavuz/RST-Voice-Changer/security/advisories/new), not as a public issue, and keep them private until a fix is released.*
