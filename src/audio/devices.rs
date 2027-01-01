@@ -115,6 +115,13 @@ pub fn pick<'a>(all: &'a [Device], setup: &Setup) -> Result<(&'a Device, &'a Dev
     Ok((microphone, output))
 }
 
+/// "Kendimi duy" çıkışı. Kabloya gitmez: ses karşı tarafa iki kez ulaşırdı.
+pub fn pick_monitor(all: &[Device]) -> Option<&Device> {
+    let mut real = all.iter().filter(|d| !d.input && !d.cable);
+    let first = real.clone().next();
+    real.find(|d| d.default).or(first)
+}
+
 /// VB-CABLE'ın aygıt adları "CABLE Input (VB-Audio Virtual Cable)" biçimindedir.
 fn is_cable(name: &str, driver: &str) -> bool {
     name.starts_with("CABLE") && (name.contains("VB-Audio") || driver.contains("VB-Audio"))
@@ -202,6 +209,23 @@ mod tests {
         // Uçlar karışmaz: çıkış mikrofon, mikrofon çıkış olamaz.
         assert_eq!(missing(Some(OUT_END), None), Err(Problem::MicrophoneMissing));
         assert_eq!(missing(None, Some(MIC_END)), Err(Problem::OutputMissing));
+    }
+
+    #[test]
+    fn monitor_avoids_the_cable() {
+        let mut all = computer();
+        let name = |all: &[Device]| pick_monitor(all).map(|d| d.name.clone());
+        all.push(device("Kulaklık (USB)", false, false));
+        assert_eq!(name(&all).as_deref(), Some("Hoparlör (Realtek(R) Audio)"));
+        all.iter_mut().for_each(|d| d.default = d.name.contains("USB"));
+        assert_eq!(name(&all).as_deref(), Some("Kulaklık (USB)"));
+        all.retain(|d| d.input || d.cable);
+        assert_eq!(name(&all), None);
+    }
+
+    #[test]
+    fn monitor_is_off_by_default() {
+        assert!(!Setup::default().monitor);
     }
 
     #[test]

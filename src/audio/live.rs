@@ -1,7 +1,7 @@
 //! Canlı sesin yöneticisi: aygıtları ayrı bir iş parçacığında açar, izler ve kopunca
 //! yeniden kurar. Pencere hiçbir zaman aygıt beklemez.
 
-use super::devices::{Device, Problem, Setup, pick};
+use super::devices::{Device, Problem, Setup, pick, pick_monitor};
 use super::shared::{Meters, Shared};
 use super::stream::System;
 use crate::dsp::engine::Params;
@@ -18,13 +18,18 @@ const FIRST_SOUND: Duration = Duration::from_secs(5);
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     Starting,
-    Running { microphone: String, output: String },
+    /// `monitor`, "kendimi duy" açık ve çalışıyorsa çıkışının adıdır.
+    Running {
+        microphone: String,
+        output: String,
+        monitor: Option<String>,
+    },
     Waiting(Problem),
 }
 
 pub enum Event {
     Setup(Setup),
-    /// Oturumun numarası ve sistemin verdiği neden.
+    /// Kopan açılışın numarası ve sistemin verdiği neden.
     Broken(u32, String),
     Quit,
 }
@@ -33,12 +38,14 @@ pub enum Event {
 #[derive(Clone)]
 pub struct Alarm {
     events: Sender<Event>,
-    session: u32,
+    /// Her açılışın numarası ayrıdır: kapanmış bir çıkışın geç kalan haberi yenisini
+    /// kapatmasın.
+    number: u32,
 }
 
 impl Alarm {
     pub fn ring(&self, why: String) {
-        let _ = self.events.send(Event::Broken(self.session, why));
+        let _ = self.events.send(Event::Broken(self.number, why));
     }
 }
 
@@ -54,6 +61,13 @@ pub trait Backend {
         shared: &Arc<Shared>,
         alarm: Alarm,
     ) -> Result<Self::Session, Problem>;
+    /// "Kendimi duy" çıkışını açar, `None` ise kapatır. Asıl sese dokunmaz.
+    fn monitor(
+        &mut self,
+        session: &mut Self::Session,
+        output: Option<&Device>,
+        alarm: Alarm,
+    ) -> Result<(), Problem>;
 }
 
 struct Manager<B: Backend> {
@@ -63,19 +77,22 @@ struct Manager<B: Backend> {
     state: Arc<Mutex<State>>,
     events: Sender<Event>,
     open: Option<Open<B::Session>>,
-    /// Son açılan oturumun numarası; eski oturumun geç kalan haberi yenisini kapatmasın.
+    /// Son açılışın numarası.
     number: u32,
     /// `None`: hemen dene.
     retry_at: Option<Duration>,
 }
 
 struct Open<S> {
-    _session: S,
-    /// Mikrofonun ve çıkışın kimlikleri.
-    devices: (String, String),
-    /// Aygıtların son görülen çağrı sayıları ve değiştikleri an.
-    microphone: Pulse,
-    output: Pulse,
+    session: S,
+    number: u32,
+    microphone: Device,
+    output: Device,
+    /// Açık dinleme çıkışı ve numarası.
+    monitor: Option<(u32, Device)>,
+    captures: Pulse,
+    plays: Pulse,
+    /// Aygıt listesine yeniden bakılacak an.
     check_at: Duration,
 }
 
@@ -114,17 +131,32 @@ impl<B: Backend> Manager<B> {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Setup(setup) if setup != self.setup => {
-                self.setup = setup;
-                self.open = None;
-                self.retry_at = None;
-                self.say(State::Starting);
+            Event::Setup(setup) => {
+                let old = std::mem::replace(&mut self.setup, setup);
+                let same =
+                    (&old.microphone, &old.output) == (&self.setup.microphone, &self.setup.output);
+                match &mut self.open {
+                    // Yalnızca "kendimi duy" değiştiyse asıl ses kesilmez.
+                    Some(open) if same => open.check_at = Duration::ZERO,
+                    _ if same => {}
+                    _ => {
+                        self.open = None;
+                        self.retry_at = None;
+                        self.say(State::Starting);
+                    }
+                }
             }
-            Event::Broken(number, why) if number == self.number && self.open.is_some() => {
-                self.open = None;
-                self.say(State::Waiting(Problem::Failed(why)));
-            }
-            _ => {}
+            Event::Broken(number, why) => match &mut self.open {
+                Some(open) if open.number == number => {
+                    self.open = None;
+                    self.say(State::Waiting(Problem::Failed(why)));
+                }
+                Some(open) if open.monitor.as_ref().is_some_and(|m| m.0 == number) => {
+                    self.listen(None);
+                }
+                _ => {}
+            },
+            Event::Quit => {}
         }
     }
 
@@ -133,8 +165,8 @@ impl<B: Backend> Manager<B> {
         if let Some(open) = &mut self.open {
             let (captures, plays) = self.shared.activity();
             // İkisine de bakılır; biri ötekinin saatini geciktirmesin.
-            let silent = open.microphone.stopped(captures, now) | open.output.stopped(plays, now);
-            if !silent && (now < open.check_at || !self.moved(now)) {
+            let silent = open.captures.stopped(captures, now) | open.plays.stopped(plays, now);
+            if !silent && (now < open.check_at || self.still_right(now)) {
                 return;
             }
             self.open = None;
@@ -142,34 +174,73 @@ impl<B: Backend> Manager<B> {
             return;
         }
         self.retry_at = Some(now + SECOND);
-        let state = self.connect(now).unwrap_or_else(State::Waiting);
-        self.say(state);
+        if let Err(problem) = self.connect(now) {
+            self.say(State::Waiting(problem));
+        }
     }
 
-    /// Kendiliğinden seçilen aygıt değişti mi. Okunamayan liste çalışan sesi kesmez.
-    fn moved(&mut self, now: Duration) -> bool {
+    /// Açık aygıtlar hâlâ seçilecek aygıtlar mı. Öyleyse dinleme çıkışını da günceller.
+    fn still_right(&mut self, now: Duration) -> bool {
         let Some(open) = &mut self.open else { return false };
         open.check_at = now + SECOND;
-        let Ok(all) = self.backend.list() else { return false };
-        pick(&all, &self.setup)
-            .is_ok_and(|(m, o)| (&m.id, &o.id) != (&open.devices.0, &open.devices.1))
+        // Okunamayan liste çalışan sesi kesmez.
+        let Ok(all) = self.backend.list() else { return true };
+        if let Ok((microphone, output)) = pick(&all, &self.setup)
+            && (&microphone.id, &output.id) != (&open.microphone.id, &open.output.id)
+        {
+            return false;
+        }
+        self.listen(Some(&all));
+        true
     }
 
-    fn connect(&mut self, now: Duration) -> Result<State, Problem> {
+    fn connect(&mut self, now: Duration) -> Result<(), Problem> {
         let all = self.backend.list()?;
         let (microphone, output) = pick(&all, &self.setup)?;
-        self.number += 1;
-        let alarm = Alarm { events: self.events.clone(), session: self.number };
+        let alarm = self.alarm();
+        let number = alarm.number;
         let (captures, plays) = self.shared.activity();
         let session = self.backend.open(microphone, output, &self.shared, alarm)?;
         self.open = Some(Open {
-            _session: session,
-            devices: (microphone.id.clone(), output.id.clone()),
-            microphone: Pulse::new(captures, now),
-            output: Pulse::new(plays, now),
+            session,
+            number,
+            microphone: microphone.clone(),
+            output: output.clone(),
+            monitor: None,
+            captures: Pulse::new(captures, now),
+            plays: Pulse::new(plays, now),
             check_at: now + SECOND,
         });
-        Ok(State::Running { microphone: microphone.name.clone(), output: output.name.clone() })
+        self.listen(Some(&all));
+        Ok(())
+    }
+
+    /// Dinleme çıkışını ayara ve takılı aygıtlara uydurur, durumu yazar. Açılamazsa bir
+    /// sonraki bakışta yeniden denenir. `None` kapatır.
+    fn listen(&mut self, all: Option<&[Device]>) {
+        let alarm = self.alarm();
+        let Some(open) = &mut self.open else { return };
+        let wanted = all
+            .filter(|_| self.setup.monitor)
+            .and_then(pick_monitor)
+            // Aynı aygıtta ses iki kez duyulurdu.
+            .filter(|d| d.id != open.output.id);
+        if wanted.map(|d| &d.id) != open.monitor.as_ref().map(|m| &m.1.id) {
+            let number = alarm.number;
+            let done = self.backend.monitor(&mut open.session, wanted, alarm);
+            open.monitor = wanted.filter(|_| done.is_ok()).map(|d| (number, d.clone()));
+        }
+        let state = State::Running {
+            microphone: open.microphone.name.clone(),
+            output: open.output.name.clone(),
+            monitor: open.monitor.as_ref().map(|m| m.1.name.clone()),
+        };
+        self.say(state);
+    }
+
+    fn alarm(&mut self) -> Alarm {
+        self.number += 1;
+        Alarm { events: self.events.clone(), number: self.number }
     }
 
     fn say(&self, state: State) {
@@ -252,6 +323,9 @@ mod tests {
         tries: usize,
         opened: Vec<(String, String)>,
         alarm: Option<Alarm>,
+        /// Dinleme çıkışında yapılan her değişiklik.
+        monitors: Vec<Option<String>>,
+        monitor_alarm: Option<Alarm>,
         /// Açık oturumlar bunun birer kopyasını tutar.
         alive: Arc<()>,
     }
@@ -287,6 +361,18 @@ mod tests {
             w.alarm = Some(alarm);
             Ok(w.alive.clone())
         }
+
+        fn monitor(
+            &mut self,
+            _session: &mut Arc<()>,
+            output: Option<&Device>,
+            alarm: Alarm,
+        ) -> Result<(), Problem> {
+            let mut w = self.0.lock().unwrap();
+            w.monitors.push(output.map(|d| d.name.clone()));
+            w.monitor_alarm = Some(alarm);
+            Ok(())
+        }
     }
 
     fn device(name: &str, input: bool, default: bool) -> Device {
@@ -299,6 +385,8 @@ mod tests {
             device("CABLE Input", false, false),
             device("Masa", true, true),
             device("Kulaklık", true, false),
+            device("Hoparlör", false, true),
+            device("Ekran", false, false),
         ]
     }
 
@@ -367,7 +455,11 @@ mod tests {
     fn comes_back_after_unplugging() {
         let mut t = Test::new(only("Masa"));
         t.run(SECOND);
-        let running = State::Running { microphone: "Masa".into(), output: "CABLE Input".into() };
+        let running = State::Running {
+            microphone: "Masa".into(),
+            output: "CABLE Input".into(),
+            monitor: None,
+        };
         assert_eq!(t.state(), running);
         t.unplug("Masa");
         t.run(5 * SECOND);
@@ -485,6 +577,73 @@ mod tests {
         t.run(3 * SECOND);
         assert_eq!(t.world.lock().unwrap().opened.len(), 2);
         assert_eq!(t.manager.shared.params(), chosen);
+    }
+
+    fn listening() -> Setup {
+        Setup { monitor: true, ..Setup::default() }
+    }
+
+    impl Test {
+        fn monitor(&self) -> Option<String> {
+            match self.state() {
+                State::Running { monitor, .. } => monitor,
+                _ => None,
+            }
+        }
+    }
+
+    #[test]
+    fn listening_does_not_interrupt_the_voice() {
+        let mut t = Test::new(Setup::default());
+        t.run(3 * SECOND);
+        assert_eq!(t.monitor(), None);
+        t.manager.handle(Event::Setup(listening()));
+        t.run(TICK);
+        assert_eq!(t.monitor().as_deref(), Some("Hoparlör"));
+        t.run(5 * SECOND);
+        t.manager.handle(Event::Setup(Setup::default()));
+        t.run(TICK);
+        assert_eq!(t.monitor(), None);
+        let w = t.world.lock().unwrap();
+        assert_eq!(w.opened.len(), 1);
+        assert_eq!(w.monitors, [Some("Hoparlör".into()), None]);
+    }
+
+    #[test]
+    fn only_the_broken_monitor_closes() {
+        let mut t = Test::new(listening());
+        t.run(2 * SECOND);
+        t.world.lock().unwrap().devices.retain(|d| d.name != "Hoparlör");
+        t.world.lock().unwrap().monitor_alarm.take().unwrap().ring("çekildi".into());
+        t.run(2 * SECOND);
+        assert_eq!(t.monitor().as_deref(), Some("Ekran"));
+        assert_eq!(t.world.lock().unwrap().opened.len(), 1);
+        t.world.lock().unwrap().devices = devices();
+        t.run(2 * SECOND);
+        assert_eq!(t.monitor().as_deref(), Some("Hoparlör"));
+        assert_eq!(t.world.lock().unwrap().opened.len(), 1);
+    }
+
+    #[test]
+    fn a_broken_monitor_is_not_hammered() {
+        let mut t = Test::new(listening());
+        for _ in 0..40 {
+            t.run(TICK);
+            let alarm = t.world.lock().unwrap().monitor_alarm.take();
+            alarm.iter().for_each(|a| a.ring("bozuk".into()));
+        }
+        let w = t.world.lock().unwrap();
+        let opened = w.monitors.iter().flatten().count();
+        assert!((5..=11).contains(&opened), "{opened}");
+        assert_eq!(w.opened.len(), 1);
+    }
+
+    #[test]
+    fn the_voice_is_not_played_twice_on_one_device() {
+        let mut t = Test::new(Setup { output: Some("Hoparlör".into()), ..listening() });
+        t.run(2 * SECOND);
+        assert_eq!(t.monitor(), None);
+        assert_eq!(t.world.lock().unwrap().monitors.iter().flatten().count(), 0);
     }
 
     #[test]

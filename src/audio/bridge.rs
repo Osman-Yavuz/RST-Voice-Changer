@@ -116,26 +116,29 @@ impl Capture {
     }
 }
 
-/// Çıkış ucu. Motor burada çalışır.
-pub struct Playback {
+/// Blokları aygıtın istediği boyda parçalara böler.
+struct Outlet {
     feed: Feed,
-    stamps: Consumer<(u64, u64)>,
-    /// Sıradaki örneği içeren paket.
-    stamp: (u64, u64),
-    /// İlk çağrıda, sesi işleyecek iş parçacığında kurulur.
-    engine: Option<Engine>,
     block: Block,
     /// Bloğun henüz verilmemiş örnekleri.
     ready: usize,
     /// Başlamak için kaç çağrıdır uygun boy bekleniyor.
     misfits: u32,
-    latency: f64,
-    shared: Arc<Shared>,
 }
 
-impl Playback {
-    /// `out` bütün kanalları iç içe taşır; `played_ns` ilk örneğinin duyulacağı andır.
-    pub fn pull(&mut self, out: &mut [f32], channels: usize, played_ns: u64) {
+impl Outlet {
+    fn new(feed: Feed) -> Self {
+        Outlet { feed, block: [0.0; BLOCK], ready: 0, misfits: 0 }
+    }
+
+    /// `make` sıradaki bloğu hazırlar; ikinci değer bloğun bu çağrıdaki yeridir, örnek
+    /// cinsinden. En yüksek değeri döner.
+    fn pull(
+        &mut self,
+        out: &mut [f32],
+        channels: usize,
+        mut make: impl FnMut(&mut Feed, usize, &mut Block),
+    ) -> f32 {
         let channels = channels.max(1);
         let frames = out.len() / channels;
         let fits = frames.is_multiple_of(BLOCK);
@@ -147,39 +150,70 @@ impl Playback {
                 self.misfits += 1;
             }
         }
-        let lost = self.feed.lost;
         let blocks = frames.saturating_sub(self.ready).div_ceil(BLOCK);
         self.feed.prepare(blocks, fits || self.misfits > 10);
 
         let mut peak = 0.0f32;
         for (i, frame) in out.chunks_exact_mut(channels).enumerate() {
             if self.ready == 0 {
-                self.fill(played_ns as f64 + i as f64 * 1e9 / SAMPLE_RATE as f64);
+                make(&mut self.feed, i, &mut self.block);
+                self.ready = BLOCK;
             }
             let y = self.block[BLOCK - self.ready];
             self.ready -= 1;
             peak = peak.max(y.abs());
             frame.fill(y);
         }
-
         self.feed.settle(frames as f64 / SAMPLE_RATE as f64);
-        self.shared.saw_output(peak);
-        self.shared.lost(self.feed.lost - lost);
+        peak
     }
+}
 
+/// Çıkış ucu. Motor burada çalışır.
+pub struct Playback {
+    outlet: Outlet,
+    voice: Voice,
+}
+
+/// Gelen sesi değiştiren ve gecikmesini ölçen parça.
+struct Voice {
+    stamps: Consumer<(u64, u64)>,
+    /// Sıradaki örneği içeren paket.
+    stamp: (u64, u64),
+    /// İlk çağrıda, sesi işleyecek iş parçacığında kurulur.
+    engine: Option<Engine>,
+    latency: f64,
+    shared: Arc<Shared>,
+    /// "Kendimi duy" için değişmiş sesin kopyası.
+    copy: Producer<f32>,
+}
+
+impl Playback {
+    /// `out` bütün kanalları iç içe taşır; `played_ns` ilk örneğinin duyulacağı andır.
+    pub fn pull(&mut self, out: &mut [f32], channels: usize, played_ns: u64) {
+        let lost = self.outlet.feed.lost;
+        let peak = self.outlet.pull(out, channels, |feed, at, block| {
+            self.voice.fill(feed, played_ns as f64 + at as f64 * 1e9 / SAMPLE_RATE as f64, block);
+        });
+        self.voice.shared.saw_output(peak);
+        self.voice.shared.lost(self.outlet.feed.lost - lost);
+    }
+}
+
+impl Voice {
     /// Sıradaki bloğu hazırlar. `played_ns` ilk örneğinin duyulacağı andır.
-    fn fill(&mut self, played_ns: f64) {
+    fn fill(&mut self, feed: &mut Feed, played_ns: f64, block: &mut Block) {
         while let Ok(stamp) = self.stamps.peek()
-            && stamp.0 <= self.feed.used
+            && stamp.0 <= feed.used
         {
             self.stamp = *stamp;
             let _ = self.stamps.pop();
         }
-        let sample = self.feed.used as f64 - self.feed.resampler.delay() - self.stamp.0 as f64;
-        let captured_ns = self.stamp.1 as f64 + sample * 1e9 / self.feed.rate;
+        let sample = feed.used as f64 - feed.resampler.delay() - self.stamp.0 as f64;
+        let captured_ns = self.stamp.1 as f64 + sample * 1e9 / feed.rate;
 
         // Ses koptuğunda da çalışır: yankı yarıda kesilmez.
-        if self.feed.next(&mut self.block) {
+        if feed.next(block) {
             let motor = Engine::LATENCY as f64 * 1e3 / SAMPLE_RATE as f64;
             let now = ((played_ns - captured_ns) / 1e6).max(0.0) + motor;
             let weight = if self.latency == 0.0 { 1.0 } else { BLOCK_SECS };
@@ -188,28 +222,47 @@ impl Playback {
         }
         let engine = self.engine.get_or_insert_with(Engine::new);
         engine.set(self.shared.params());
-        engine.process(&mut self.block);
-        self.ready = BLOCK;
+        engine.process(block);
+        // Dinleyen yoksa kuyruk dolu kalır ve kopya atılır.
+        let _ = self.copy.push_entire_slice(block);
+    }
+}
+
+/// "Kendimi duy" ucu: değişmiş sesin kopyasını kendi saatiyle çalan ikinci bir çıkışa verir.
+pub struct Monitor {
+    outlet: Outlet,
+}
+
+impl Monitor {
+    fn new(ring: Consumer<f32>) -> Option<Self> {
+        Some(Monitor { outlet: Outlet::new(Feed::new(SAMPLE_RATE, ring)?) })
+    }
+
+    /// Bekleyen eski sesi atar. Çıkış açılmadan hemen önce çağrılır.
+    pub fn restart(&mut self) {
+        let feed = &mut self.outlet.feed;
+        feed.running = false;
+        feed.skip(feed.ring.slots());
+        self.outlet.ready = 0;
+        self.outlet.misfits = 0;
+    }
+
+    pub fn pull(&mut self, out: &mut [f32], channels: usize) {
+        self.outlet.pull(out, channels, |feed, _, block| {
+            feed.next(block);
+        });
     }
 }
 
 /// `rate` mikrofonun hızıdır; desteklenmiyorsa `None`.
-pub fn bridge(rate: u32, shared: Arc<Shared>) -> Option<(Capture, Playback)> {
+pub fn bridge(rate: u32, shared: Arc<Shared>) -> Option<(Capture, Playback, Monitor)> {
     let (ring, samples) = RingBuffer::new(rate as usize / 2);
     let (stamps, times) = RingBuffer::new(64);
+    let (copy, copies) = RingBuffer::new(SAMPLE_RATE as usize / 2);
     let capture = Capture { ring, stamps, pushed: 0, shared: shared.clone() };
-    let playback = Playback {
-        feed: Feed::new(rate, samples)?,
-        stamps: times,
-        stamp: (0, 0),
-        engine: None,
-        block: [0.0; BLOCK],
-        ready: 0,
-        misfits: 0,
-        latency: 0.0,
-        shared,
-    };
-    Some((capture, playback))
+    let voice = Voice { stamps: times, stamp: (0, 0), engine: None, latency: 0.0, shared, copy };
+    let playback = Playback { outlet: Outlet::new(Feed::new(rate, samples)?), voice };
+    Some((capture, playback, Monitor::new(copies)?))
 }
 
 #[cfg(test)]
@@ -324,7 +377,7 @@ mod tests {
     #[test]
     fn a_late_microphone_recovers() {
         let shared = Arc::new(Shared::new(OFF));
-        let (mut cap, mut play) = bridge(48_000, shared.clone()).unwrap();
+        let (mut cap, mut play, _) = bridge(48_000, shared.clone()).unwrap();
         let mut world = World::new(48_000, 0.0);
         let (mut out, mut waiting) = (vec![], vec![]);
         for _ in 0..500 {
@@ -337,7 +390,7 @@ mod tests {
             let mut block = [0.0; BLOCK];
             play.pull(&mut block, 1, now);
             out.push(rms(&block));
-            waiting.push(play.feed.waiting());
+            waiting.push(play.outlet.feed.waiting());
         }
         assert_eq!(shared.meters().dropouts, 1);
         assert!(out[20..195].iter().all(|v| *v > 0.3), "ses baştan yok");
@@ -348,7 +401,7 @@ mod tests {
 
     #[test]
     fn a_late_output_drops_old_sound() {
-        let (mut cap, mut play) = bridge(44_100, Arc::new(Shared::new(OFF))).unwrap();
+        let (mut cap, mut play, _) = bridge(44_100, Arc::new(Shared::new(OFF))).unwrap();
         let mut world = World::new(44_100, 0.0);
         for call in 0..300 {
             if call == 150 {
@@ -356,16 +409,16 @@ mod tests {
             }
             let now = world.step(BLOCK, |n, t| cap.push(tone(44_100, n), t));
             play.pull(&mut [0.0; BLOCK], 1, now);
-            assert!(play.feed.waiting() < 0.04, "{call}: {}", play.feed.waiting());
+            assert!(play.outlet.feed.waiting() < 0.04, "{call}: {}", play.outlet.feed.waiting());
         }
-        assert!(play.feed.running);
+        assert!(play.outlet.feed.running);
     }
 
     #[test]
     fn odd_buffer_sizes_work() {
         for (usual, channels) in [(480, 2), (441, 2), (1024, 8)] {
             let shared = Arc::new(Shared::new(OFF));
-            let (mut cap, mut play) = bridge(48_000, shared.clone()).unwrap();
+            let (mut cap, mut play, _) = bridge(48_000, shared.clone()).unwrap();
             let mut world = World::new(48_000, 200.0);
             let mut mono = vec![];
             for call in 0..1500 {
@@ -383,7 +436,7 @@ mod tests {
                 assert!(rms(part) > 0.3, "{usual}: ses koptu");
             }
             if usual == 480 {
-                assert_eq!(play.ready, 0, "artan parça kalıcı gecikme olur");
+                assert_eq!(play.outlet.ready, 0, "artan parça kalıcı gecikme olur");
             }
         }
     }
@@ -392,7 +445,7 @@ mod tests {
     fn latency_is_what_it_says() {
         for (rate, usual) in [(48_000, 480), (192_000, 480), (16_000, 441)] {
             let shared = Arc::new(Shared::new(OFF));
-            let (mut cap, mut play) = bridge(rate, shared.clone()).unwrap();
+            let (mut cap, mut play, _) = bridge(rate, shared.clone()).unwrap();
             let mut world = World::new(rate, 0.0);
             let (mut sent, mut heard) = (0, (0.0f32, 0.0));
             for _ in 0..600 {
@@ -419,5 +472,71 @@ mod tests {
             let told = shared.meters().latency_ms as f64;
             assert!(real > 50.0 && (told - real).abs() < 2.0, "{rate}: {told} denildi, {real}");
         }
+    }
+
+    #[test]
+    fn monitor_cannot_disturb_the_cable() {
+        let run = |listen: bool| {
+            let params = Params::from_preset(&crate::presets::PRESETS[1], true);
+            let (mut cap, mut play, mut monitor) =
+                bridge(48_000, Arc::new(Shared::new(params))).unwrap();
+            let mut world = World::new(48_000, 100.0);
+            let (mut cable, mut heard) = (vec![], vec![]);
+            for _ in 0..200 {
+                let now = world.step(BLOCK, |n, t| cap.push(tone(48_000, n), t));
+                let mut out = [0.0; BLOCK];
+                play.pull(&mut out, 1, now);
+                cable.extend(out);
+                if listen {
+                    monitor.pull(&mut out, 1);
+                    heard.extend(out);
+                }
+            }
+            (cable, heard)
+        };
+        let (alone, _) = run(false);
+        let (cable, heard) = run(true);
+        assert!(alone.iter().zip(&cable).all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert!(rms(&cable[48_000..]) > 0.05);
+        let (sent, got) = (rms(&cable[48_000..]), rms(&heard[48_000..]));
+        assert!((got / sent - 1.0).abs() < 0.1, "{got} duyuldu, {sent} gitti");
+    }
+
+    #[test]
+    fn monitor_follows_its_own_clock() {
+        for ppm in [-300.0, 300.0] {
+            let (mut copy, copies) = RingBuffer::new(24_000);
+            let mut monitor = Monitor::new(copies).unwrap();
+            let mut world = World::new(48_000, ppm);
+            let mut early = 0;
+            for call in 0..60_000 {
+                world.step(BLOCK, |_, _| copy.push_entire_slice(&[0.1; BLOCK]).unwrap());
+                let mut out = [0.0; BLOCK * 2];
+                monitor.pull(&mut out, 2);
+                if call < 1000 {
+                    early = monitor.outlet.feed.lost;
+                } else {
+                    assert!(out.iter().all(|v| (v - 0.1).abs() < 0.01), "{ppm} ppm, {call}");
+                }
+            }
+            assert_eq!(monitor.outlet.feed.lost, early, "{ppm} ppm");
+        }
+    }
+
+    #[test]
+    fn monitor_starts_with_fresh_sound() {
+        let (mut copy, copies) = RingBuffer::new(24_000);
+        let mut monitor = Monitor::new(copies).unwrap();
+        while copy.push(0.9).is_ok() {}
+        monitor.restart();
+        let mut heard = vec![];
+        for _ in 0..20 {
+            copy.push_entire_slice(&[0.1; BLOCK]).unwrap();
+            let mut out = [0.0; BLOCK];
+            monitor.pull(&mut out, 1);
+            heard.extend(out);
+        }
+        assert!(heard.iter().all(|v| *v < 0.2), "eski ses duyuldu");
+        assert!(heard[BLOCK * 10..].iter().all(|v| (v - 0.1).abs() < 0.01));
     }
 }

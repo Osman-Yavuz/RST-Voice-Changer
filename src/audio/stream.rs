@@ -1,6 +1,6 @@
 //! `cpal` ile aygıtları açar. Karar vermez; kararlar `live` ve `devices` içindedir.
 
-use super::bridge::{Capture, bridge};
+use super::bridge::{Capture, Monitor, bridge};
 use super::devices::{Device, Problem, list};
 use super::live::{Alarm, Backend};
 use super::shared::Shared;
@@ -9,6 +9,7 @@ use crate::win::raise_audio_priority;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 pub struct System;
 
@@ -16,6 +17,25 @@ pub struct System;
 pub struct Session {
     _microphone: cpal::Stream,
     _output: cpal::Stream,
+    listening: Option<cpal::Stream>,
+    /// Dinleme ucu kullanılmadığında burada bekler.
+    home: Receiver<Monitor>,
+    way_home: Sender<Monitor>,
+}
+
+/// Dinleme çıkışı nasıl kapanırsa kapansın dinleme ucu geri döner. Aygıt kapanırken
+/// bırakılır, ses çağrısının içinde değil.
+struct Loan {
+    monitor: Option<Monitor>,
+    way_home: Sender<Monitor>,
+}
+
+impl Drop for Loan {
+    fn drop(&mut self) {
+        if let Some(monitor) = self.monitor.take() {
+            let _ = self.way_home.send(monitor);
+        }
+    }
 }
 
 impl Backend for System {
@@ -34,7 +54,7 @@ impl Backend for System {
     ) -> Result<Session, Problem> {
         let input = find(microphone).ok_or(Problem::MicrophoneMissing)?;
         let found = input.default_input_config().map_err(microphone_problem)?;
-        let (capture, mut playback) =
+        let (capture, mut playback, monitor) =
             bridge(found.sample_rate(), shared.clone()).ok_or(Problem::UnsupportedFormat)?;
         let format = found.sample_format();
         let config = StreamConfig { buffer_size: BufferSize::Default, ..found.config() };
@@ -47,30 +67,68 @@ impl Backend for System {
         let microphone =
             listen(&input, config, capture, alarm.clone()).map_err(microphone_problem)?;
 
-        let failed = |e: cpal::Error| Problem::Failed(e.to_string());
-        let config = StreamConfig {
-            channels: 2,
-            sample_rate: SAMPLE_RATE,
-            buffer_size: BufferSize::Default,
-        };
-        let mut raised = false;
-        let output = find(output)
-            .ok_or(Problem::OutputMissing)?
-            .build_output_stream(
-                config,
-                move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                    first_time(&mut raised);
-                    playback.pull(out, 2, info.timestamp().playback.as_nanos() as u64);
-                },
-                move |e| report(&alarm, e),
-                None,
-            )
-            .map_err(failed)?;
-
+        let output = speak(output, &alarm, move |out, played_ns| playback.pull(out, 2, played_ns))?;
         microphone.play().map_err(microphone_problem)?;
         output.play().map_err(failed)?;
-        Ok(Session { _microphone: microphone, _output: output })
+
+        let (way_home, home) = channel();
+        let _ = way_home.send(monitor);
+        Ok(Session { _microphone: microphone, _output: output, listening: None, home, way_home })
     }
+
+    fn monitor(
+        &mut self,
+        session: &mut Session,
+        output: Option<&Device>,
+        alarm: Alarm,
+    ) -> Result<(), Problem> {
+        session.listening = None;
+        let Some(output) = output else { return Ok(()) };
+        // Eski çıkış henüz kapanmadıysa yönetici az sonra yeniden dener.
+        let mut monitor = session
+            .home
+            .try_recv()
+            .map_err(|_| Problem::Failed("dinleme çıkışı henüz kapanmadı".into()))?;
+        monitor.restart();
+        let mut loan = Loan { monitor: Some(monitor), way_home: session.way_home.clone() };
+        let stream = speak(output, &alarm, move |out, _| {
+            if let Some(monitor) = &mut loan.monitor {
+                monitor.pull(out, 2);
+            }
+        })?;
+        stream.play().map_err(failed)?;
+        session.listening = Some(stream);
+        Ok(())
+    }
+}
+
+fn failed(e: cpal::Error) -> Problem {
+    Problem::Failed(e.to_string())
+}
+
+/// 48 kHz, iki kanallı bir çıkış açar; aygıt başka hız istiyorsa Windows çevirir.
+/// `pull` doldurulacak yeri ve ilk örneğinin duyulacağı anı alır.
+fn speak(
+    device: &Device,
+    alarm: &Alarm,
+    mut pull: impl FnMut(&mut [f32], u64) + Send + 'static,
+) -> Result<cpal::Stream, Problem> {
+    let config =
+        StreamConfig { channels: 2, sample_rate: SAMPLE_RATE, buffer_size: BufferSize::Default };
+    let alarm = alarm.clone();
+    let mut raised = false;
+    find(device)
+        .ok_or(Problem::OutputMissing)?
+        .build_output_stream(
+            config,
+            move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                first_time(&mut raised);
+                pull(out, info.timestamp().playback.as_nanos() as u64);
+            },
+            move |e| report(&alarm, e),
+            None,
+        )
+        .map_err(failed)
 }
 
 fn find(device: &Device) -> Option<cpal::Device> {

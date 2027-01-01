@@ -69,7 +69,7 @@ fn a_moved_engine_allocates_only_in_its_first_block() {
 fn the_bridge_never_allocates() {
     let p = Params::from_preset(&PRESETS[1], true);
     let shared = Arc::new(Shared::new(p));
-    let (mut capture, mut playback) = bridge(192_000, shared.clone()).unwrap();
+    let (mut capture, mut playback, mut monitor) = bridge(192_000, shared.clone()).unwrap();
     let mut out = [0.0; BLOCK * 2];
     let mut turn = |i: u64| {
         shared.set(Params::from_preset(&PRESETS[i as usize / 10 % 8], i / 30 % 2 != 1));
@@ -77,6 +77,9 @@ fn the_bridge_never_allocates() {
             capture.push((0..1920).map(|k| (k as f32 * 0.01).sin() * 0.3), i * 10_000_000);
         }
         playback.pull(&mut out, 2, i * 10_000_000 + 20_000_000);
+        if i % 300 < 250 {
+            monitor.pull(&mut out, 2);
+        }
     };
     turn(0);
     let before = COUNT.get();
