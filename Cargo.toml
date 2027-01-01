@@ -12,6 +12,10 @@ publish = false
 # Varsayılan özellikler yalnızca komut satırı aracı içindir.
 nnnoiseless = { version = "0.5.2", default-features = false }
 
+[dev-dependencies]
+# Yalnızca dinleme aracı; programa girmez.
+hound = "3.5.1"
+
 # Ses işleme testleri saniyelerce sesi hesaplar.
 [profile.test]
 opt-level = 2

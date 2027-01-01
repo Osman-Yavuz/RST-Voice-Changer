@@ -68,7 +68,8 @@ impl Radio {
 
     fn step(&mut self, x: f32) -> f32 {
         let y = self.0.iter_mut().fold(x, |x, f| f.step(x));
-        (3.0 * y).tanh() / 3.0
+        // Dar bant sesin gücünü azaltır; 0,6 onu diğer seslerle aynı yüksekliğe getirir.
+        0.6 * (3.0 * y).tanh()
     }
 }
 
