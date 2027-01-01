@@ -9,7 +9,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Mikrofon ve çıkış seçimi; seçilen aygıt yoksa yerine gizlice başkası geçmez | `src/audio/devices.rs` |
 | Aygıt kopunca doğru durum ve yeniden bağlanma (sahte aygıtla denendi) | `src/audio/live.rs` |
 | Susturma: mikrofon gerçekten kapanır (sahte aygıtla denendi) | `src/audio/live.rs` |
-| Sekiz ses; perde ve karakter ayrı; canlı motor ve dinleme aracı aynı tanımı kullanır | `src/presets.rs`, `src/dsp/` |
+| On altı ses (biri kendi sesin), yükseklikleri birbirine yakın; perde ve karakter ayrı; canlı motor ve dinleme aracı aynı tanımı kullanır | `src/presets.rs`, `src/dsp/` |
 | Bozuk örnek, yüksek ses, sessizlik ve ses değiştirirken çıt sesi testleri | `src/dsp/engine.rs` |
 | 8-192 kHz arası mikrofon hızı, iki aygıtın saat farkı (3 saatlik benzetim) | `src/audio/resample.rs`, `bridge.rs` |
 | Sesi 30 ms'lik paketlerle veren mikrofon; kopma tekrarlanırsa bekletme 15 ms'den en çok 45 ms'ye uzar (benzetimle) | `src/audio/bridge.rs` |

@@ -6,11 +6,11 @@ Discord'da ve oyunlarda sesini canlı olarak değiştiren, ücretsiz ve açık k
   <a href="https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe"><img src="docs/indir.svg" alt="Windows için indir (kurulum programı)" width="420"></a>
 </p>
 
-![RST-Voice-Changer penceresi: Dev sesi seçili, sağda konuştukça ağzı açılan karakter](docs/ekran.png)
+![RST-Voice-Changer penceresi: ses menüsü açık, sağda konuştukça ağzı açılan Hayalet](docs/ekran.png)
 
 ## Neler yapar
 
-- Sekiz hazır ses: kendi sesin, Kalın, İnce, Dev, Sincap, Robot, Telsiz, Mağara. Perde ve karakteri kendin de ayarlarsın.
+- On beş hazır ses: Kalın, İnce, Dev, Sincap, Robot, Telsiz, Mağara, Canavar, Uzaylı, Hayalet, Koro, Su altı, Megafon, Dağ ve Dede. Perde ve karakteri kendin de ayarlarsın.
 - Arka plan gürültüsünü azaltır.
 - "Kendimi duy" ile sesini kulaklığında dinlersin.
 - Susturma ve efekti kapatma için kısayol belirlersin; oyun öndeyken de çalışır.
