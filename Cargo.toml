@@ -16,6 +16,10 @@ nnnoiseless = { version = "0.5.2", default-features = false }
 # İki ses iş parçacığı arasında kilitsiz kuyruk.
 rtrb = "0.4.1"
 
+# Yalnızca ses iş parçacığına öncelik istemek için.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [dev-dependencies]
 # Yalnızca dinleme aracı; programa girmez.
 hound = "3.5.1"

@@ -25,6 +25,9 @@ pub struct Shared {
     output_peak: AtomicU32,
     latency: AtomicU32,
     dropouts: AtomicU32,
+    /// Aygıtların kaç kez çağırdığı; durduklarını anlamak için.
+    captures: AtomicU32,
+    plays: AtomicU32,
 }
 
 const ENABLED: u64 = 1;
@@ -88,11 +91,18 @@ impl Shared {
         }
     }
 
+    /// Mikrofonun ve çıkışın çağrı sayıları.
+    pub(super) fn activity(&self) -> (u32, u32) {
+        (self.captures.load(Relaxed), self.plays.load(Relaxed))
+    }
+
     pub(super) fn saw_input(&self, peak: f32) {
+        self.captures.fetch_add(1, Relaxed);
         raise(&self.input_peak, peak);
     }
 
     pub(super) fn saw_output(&self, peak: f32) {
+        self.plays.fetch_add(1, Relaxed);
         raise(&self.output_peak, peak);
     }
 

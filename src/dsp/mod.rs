@@ -1,5 +1,6 @@
 //! Ses işleme. İşletim sistemini bilmez; tamamı dosyayla denenebilir.
 //! Her parça `process` ile bloğu yerinde değiştirir ve o sırada bellek ayırmaz.
+#![forbid(unsafe_code)]
 
 mod biquad;
 mod denoise;
