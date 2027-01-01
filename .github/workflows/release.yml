@@ -1,6 +1,8 @@
 name: Yayın
 on:
   push: { tags: ["v*"] }
+  # Elle başlatılırsa prova olur: dosyalar hazırlanır ve denenir, hiçbir şey yayınlanmaz.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -12,7 +14,10 @@ jobs:
         with: { persist-credentials: false }
       - name: Etiket ile sürüm aynı mı
         shell: bash
-        run: test "v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')" = "$GITHUB_REF_NAME"
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "v$version" = "$GITHUB_REF_NAME" ]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: cargo test --locked
       # RUSTFLAGS değişkeni .cargo/config.toml'u geçersiz kılardı; --config ona ekler.
       - shell: bash
@@ -20,7 +25,7 @@ jobs:
           cargo build --release --locked \
             --config "build.rustflags=['--remap-path-prefix=${GITHUB_WORKSPACE//\\//}=.','--remap-path-prefix=$GITHUB_WORKSPACE=.','--remap-path-prefix=$USERPROFILE=~']"
       # VB-CABLE'ın özeti ya da imzası beklenenden farklıysa burada durur.
-      - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version $env:GITHUB_REF_NAME.Substring(1)
+      - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version $env:VERSION
       # Güncelleme denemesi için aynı programın eski sürüm numaralı kurulumu.
       - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version 0.0.9 -Out target/eski -Kablosuz
       - run: cargo test --locked --test kurulum -- --ignored --nocapture
@@ -45,6 +50,7 @@ jobs:
   # Yalnızca hazır dosyaları imzalar ve taslak açar; depodaki kodu çalıştırmaz.
   yayinla:
     needs: derle
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: yayin
     permissions:
