@@ -17,6 +17,25 @@ pub struct Meters {
     pub dropouts: u32,
 }
 
+/// Başlangıçtan beri ölçülen gecikmelerin dağılımı, ms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Delays {
+    /// Yarısı bundan kısaydı.
+    pub usual: u32,
+    /// Yüzde 95'i bundan kısaydı.
+    pub p95: u32,
+    pub worst: u32,
+}
+
+/// Her milisaniye için kaç blok ölçüldüğü; son göz daha uzunları da sayar.
+struct Counts([AtomicU32; 512]);
+
+impl Default for Counts {
+    fn default() -> Self {
+        Counts(std::array::from_fn(|_| AtomicU32::new(0)))
+    }
+}
+
 #[derive(Default)]
 pub struct Shared {
     /// Bütün ayarlar tek sayıda durur; yarısı eski yarısı yeni okunamaz.
@@ -28,6 +47,8 @@ pub struct Shared {
     /// Aygıtların kaç kez çağırdığı; durduklarını anlamak için.
     captures: AtomicU32,
     plays: AtomicU32,
+    listens: AtomicU32,
+    delays: Counts,
 }
 
 const ENABLED: u64 = 1;
@@ -96,6 +117,36 @@ impl Shared {
         (self.captures.load(Relaxed), self.plays.load(Relaxed))
     }
 
+    /// "Kendimi duy" çıkışının çağrı sayısı.
+    pub(super) fn listens(&self) -> u32 {
+        self.listens.load(Relaxed)
+    }
+
+    pub(super) fn saw_monitor(&self) {
+        self.listens.fetch_add(1, Relaxed);
+    }
+
+    pub(super) fn delayed(&self, ms: f64) {
+        // Sayı olmayan değer 0 sayılır.
+        let i = (ms as usize).min(self.delays.0.len() - 1);
+        self.delays.0[i].fetch_add(1, Relaxed);
+    }
+
+    /// Henüz ölçüm yoksa `None`.
+    pub fn delays(&self) -> Option<Delays> {
+        let counts: Vec<u64> = self.delays.0.iter().map(|n| n.load(Relaxed) as u64).collect();
+        let total: u64 = counts.iter().sum();
+        let below = |percent: u64| {
+            let mut left = (total * percent).div_ceil(100);
+            counts.iter().position(|n| {
+                left = left.saturating_sub(*n);
+                left == 0
+            })
+        };
+        let worst = counts.iter().rposition(|n| *n > 0)? as u32;
+        Some(Delays { usual: below(50)? as u32, p95: below(95)? as u32, worst })
+    }
+
     pub(super) fn saw_input(&self, peak: f32) {
         self.captures.fetch_add(1, Relaxed);
         raise(&self.input_peak, peak);
@@ -145,6 +196,20 @@ mod tests {
         let back = Shared::new(odd).params();
         assert_eq!(back.pitch, odd.pitch);
         assert!((back.formant - odd.formant).abs() <= 0.0051, "{}", back.formant);
+    }
+
+    #[test]
+    fn the_delay_spread_is_counted() {
+        let s = Shared::default();
+        assert_eq!(s.delays(), None);
+        for i in 0..100 {
+            s.delayed(if i < 90 { 80.4 } else { 120.0 });
+        }
+        s.delayed(9000.0);
+        s.delayed(f64::NAN);
+        let spread = s.delays().unwrap();
+        assert_eq!((spread.usual, spread.p95), (80, 120));
+        assert_eq!(spread.worst, 511);
     }
 
     #[test]

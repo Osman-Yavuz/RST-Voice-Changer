@@ -12,6 +12,10 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Sekiz ses; perde ve karakter ayrı; canlı motor ve dinleme aracı aynı tanımı kullanır | `src/presets.rs`, `src/dsp/` |
 | Bozuk örnek, yüksek ses, sessizlik ve ses değiştirirken çıt sesi testleri | `src/dsp/engine.rs` |
 | 8-192 kHz arası mikrofon hızı, iki aygıtın saat farkı (3 saatlik benzetim) | `src/audio/resample.rs`, `bridge.rs` |
+| Sesi 30 ms'lik paketlerle veren mikrofon; kopma tekrarlanırsa bekletme 15 ms'den en çok 45 ms'ye uzar (benzetimle) | `src/audio/bridge.rs` |
+| Donan "kendimi duy" çıkışı yeniden açılır, asıl ses kesilmez (sahte aygıtla denendi) | `src/audio/live.rs` |
+| Adı değiştirilmiş VB-CABLE tanınır | `src/audio/devices.rs` |
+| Gecikmenin olağan, p95 ve en yüksek değeri; deneme aracı çıkışta yazar | `src/audio/shared.rs`, `examples/canli.rs` |
 | Ses yolunda bellek ayrılmaz | `tests/ayirma.rs` |
 | `unsafe` iki dosyada, yalnızca Windows çağrılarında | `src/win.rs`, `src/update.rs` |
 | Ses diske yazılmaz. Tek ağ bağlantısı GitHub'a son sürüm sorusudur, kapatılabilir | `src/update.rs`; dosyaya yalnızca `src/config.rs` yazar |
@@ -32,11 +36,10 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 | Eksik | Ne zaman |
 | --- | --- |
-| Gecikmenin p50, p95 ve en yüksek değeri; bugün yalnızca son değer var | Kabloyla ölçümde |
+| Gecikmenin kabloyla ölçülmüş p50, p95 ve en yüksek değeri | Kabloyla ölçümde |
 | Yayın hattı, SBOM ve köken belgesi yazıldı, GitHub'da hiç çalışmadı | İlk sürüm etiketinde |
 | VB-CABLE'ın bizim kurulumdan kurulup kaldırılması denenmedi | Boş bir bilgisayarda |
 | VB-CABLE'ı pakete koymak için yazarın yazılı onayı | İlk sürümden önce |
-| GitHub'ın iş akışı kilit dosyası; GitHub bunu SHA sabitlemeden güçlü sayıyor | 4. adım |
 
 ## Gerçek aygıtta denenmedi
 
@@ -49,6 +52,7 @@ Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 
 - **Beş ayrı pakete bölmek:** gerekmez. Ses işleme, aygıt ve pencere zaten ayrı klasörlerdedir.
 - **Ayrı gürültü kapısı:** şimdilik yok. Gürültü azaltma var ve kapatılabiliyor; kapı hece yutabilir.
 - **"RST sanal mikrofonu":** böyle bir aygıt olmayacak. Discord'da görünen ad "CABLE Output"tur ve program bunu yazar.
+- **GitHub'ın iş akışı kilit dosyası:** şimdilik gerekmez. SHA sabitlemeye göre kazancı, eylemlerin içeriden çağırdığı eylemleri de kilitlemesi. Kullandığımız eylemlerin hiçbiri başka eylem çağırmıyor (1 Ocak 2027'de bakıldı). Eylem eklenirse yeniden bakılmalı.
 - **`cargo audit`:** ayrıca gerekmez, `cargo-deny` aynı açık listesine bakar.
 
 ## Kaynağından doğrulananlar

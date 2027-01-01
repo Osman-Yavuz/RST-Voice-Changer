@@ -11,8 +11,14 @@ use std::sync::Arc;
 /// Çıkış sesini aldıktan sonra kuyrukta kalması istenen süre, saniye. 5 ms'de ses sık
 /// kopuyordu, 15 ms saat farkını ve gecikmeleri karşıladı (benzetimle ölçüldü).
 const TARGET: f64 = 0.015;
-/// Bundan çok birikirse eskisi atılır: geç kalan ses, eksik sesten kötüdür.
-const TOO_MUCH: f64 = 0.1;
+/// Mikrofon sesi büyük paketlerle veriyorsa süre buraya kadar uzatılır.
+const LONGEST_TARGET: f64 = 0.045;
+/// Bundan kısa arayla kopan ses tesadüf değildir, saniye.
+const AGAIN: f64 = 10.0;
+/// Konuşma aralarının seviyesi; burada atılan parça duyulmaz.
+const QUIET: f32 = 0.003;
+/// İstenenden bu kadar fazla birikirse eskisi atılır: geç kalan ses, eksik sesten kötüdür.
+const TOO_MUCH: f64 = 0.085;
 const BLOCK_SECS: f64 = BLOCK as f64 / SAMPLE_RATE as f64;
 
 /// Bir kuyruğun okuyan ucu: saat farkını kapatıp 48 kHz bloklar verir.
@@ -23,7 +29,13 @@ struct Feed {
     input: Box<[f32]>,
     /// Kuyrukta bekleyen sürenin yaklaşık bir saniyelik ortalaması.
     average: f64,
+    /// Kuyrukta kalması istenen süre: `TARGET`, kopma tekrarlanırsa daha uzun.
+    target: f64,
     running: bool,
+    /// Son başlamadan beri kesintisiz verilen süre, saniye.
+    ran: f64,
+    /// Art arda kısa süren kaç çalışma oldu.
+    strikes: u32,
     lost: u32,
     /// Kuyruktan bugüne dek çıkan örnek.
     used: u64,
@@ -37,7 +49,10 @@ impl Feed {
             resampler: Resampler::new(rate)?,
             input: vec![0.0; Resampler::MAX_INPUT].into_boxed_slice(),
             average: TARGET,
+            target: TARGET,
             running: false,
+            ran: 0.0,
+            strikes: 0,
             lost: 0,
             used: 0,
         })
@@ -50,15 +65,15 @@ impl Feed {
 
     /// Aygıtın her çağrısının başında. `blocks` bu çağrıda istenecek blok sayısıdır.
     fn prepare(&mut self, blocks: usize, may_start: bool) {
-        let want = TARGET + blocks as f64 * BLOCK_SECS;
+        let want = self.target + blocks as f64 * BLOCK_SECS;
         let waiting = self.waiting();
-        if self.running && waiting > want + TOO_MUCH - TARGET {
+        if self.running && waiting > want + TOO_MUCH {
             self.lost += 1;
         } else if self.running || !may_start || waiting < want {
             return;
         }
         self.skip(((waiting - want) * self.rate) as usize);
-        self.average = TARGET;
+        self.average = self.target;
         self.running = true;
     }
 
@@ -72,15 +87,21 @@ impl Feed {
     /// Ses yoksa `false` döner ve bloğu sessiz bırakır.
     fn next(&mut self, out: &mut Block) -> bool {
         if self.running {
-            self.resampler.set_speed(1.0 + 0.1 * (self.average - TARGET));
+            self.resampler.set_speed(1.0 + 0.1 * (self.average - self.target));
             let input = &mut self.input[..self.resampler.needed()];
             if self.ring.pop_entire_slice(input).is_ok() {
                 self.resampler.process(input, out);
                 self.used += input.len() as u64;
+                self.ran += BLOCK_SECS;
                 return true;
             }
             self.running = false;
             self.lost += 1;
+            self.strikes = if self.ran < AGAIN { self.strikes + 1 } else { 0 };
+            self.ran = 0.0;
+            if self.strikes > 1 {
+                self.target = (self.target + 0.01).min(LONGEST_TARGET);
+            }
         }
         out.fill(0.0);
         false
@@ -150,6 +171,10 @@ impl Outlet {
                 self.misfits += 1;
             }
         }
+        // Takılan bir aygıttan kalan yarım blok da öyle; konuşmanın arasında atılır.
+        if fits && self.block[BLOCK - self.ready..].iter().all(|x| x.abs() < QUIET) {
+            self.ready = 0;
+        }
         let blocks = frames.saturating_sub(self.ready).div_ceil(BLOCK);
         self.feed.prepare(blocks, fits || self.misfits > 10);
 
@@ -216,6 +241,7 @@ impl Voice {
         if feed.next(block) {
             let motor = Engine::LATENCY as f64 * 1e3 / SAMPLE_RATE as f64;
             let now = ((played_ns - captured_ns) / 1e6).max(0.0) + motor;
+            self.shared.delayed(now);
             let weight = if self.latency == 0.0 { 1.0 } else { BLOCK_SECS };
             self.latency += (now - self.latency) * weight;
             self.shared.measured(self.latency as f32);
@@ -231,17 +257,21 @@ impl Voice {
 /// "Kendimi duy" ucu: değişmiş sesin kopyasını kendi saatiyle çalan ikinci bir çıkışa verir.
 pub struct Monitor {
     outlet: Outlet,
+    shared: Arc<Shared>,
 }
 
 impl Monitor {
-    fn new(ring: Consumer<f32>) -> Option<Self> {
-        Some(Monitor { outlet: Outlet::new(Feed::new(SAMPLE_RATE, ring)?) })
+    fn new(ring: Consumer<f32>, shared: Arc<Shared>) -> Option<Self> {
+        Some(Monitor { outlet: Outlet::new(Feed::new(SAMPLE_RATE, ring)?), shared })
     }
 
     /// Bekleyen eski sesi atar. Çıkış açılmadan hemen önce çağrılır.
     pub fn restart(&mut self) {
         let feed = &mut self.outlet.feed;
         feed.running = false;
+        feed.target = TARGET;
+        feed.strikes = 0;
+        feed.ran = 0.0;
         feed.skip(feed.ring.slots());
         self.outlet.ready = 0;
         self.outlet.misfits = 0;
@@ -251,6 +281,7 @@ impl Monitor {
         self.outlet.pull(out, channels, |feed, _, block| {
             feed.next(block);
         });
+        self.shared.saw_monitor();
     }
 }
 
@@ -271,9 +302,10 @@ pub fn bridge(rate: u32, shared: Arc<Shared>) -> Option<(Capture, Playback, Moni
     let (stamps, times) = RingBuffer::new(64);
     let (copy, copies) = RingBuffer::new(SAMPLE_RATE as usize / 2);
     let capture = Capture { ring, stamps, pushed: 0, shared: shared.clone() };
+    let monitor = Monitor::new(copies, shared.clone())?;
     let voice = Voice { stamps: times, stamp: (0, 0), engine: None, latency: 0.0, shared, copy };
     let playback = Playback { outlet: Outlet::new(Feed::new(rate, samples)?), voice };
-    Some((capture, playback, Monitor::new(copies)?))
+    Some((capture, playback, monitor))
 }
 
 #[cfg(test)]
@@ -412,17 +444,84 @@ mod tests {
 
     #[test]
     fn a_late_output_drops_old_sound() {
-        let (mut cap, mut play, _) = bridge(44_100, Arc::new(Shared::new(OFF))).unwrap();
-        let mut world = World::new(44_100, 0.0);
-        for call in 0..300 {
-            if call == 150 {
-                world.out_at += 5e8;
+        for stall in [5e8, 1.5e8] {
+            let (mut cap, mut play, _) = bridge(44_100, Arc::new(Shared::new(OFF))).unwrap();
+            let mut world = World::new(44_100, 0.0);
+            for call in 0..300 {
+                if call == 150 {
+                    world.out_at += stall;
+                }
+                let now = world.step(BLOCK, |n, t| cap.push(tone(44_100, n), t));
+                play.pull(&mut [0.0; BLOCK], 1, now);
+                let waiting = play.outlet.feed.waiting();
+                assert!(waiting < 0.04, "{stall} ns, {call}: {waiting}");
             }
-            let now = world.step(BLOCK, |n, t| cap.push(tone(44_100, n), t));
-            play.pull(&mut [0.0; BLOCK], 1, now);
-            assert!(play.outlet.feed.waiting() < 0.04, "{call}: {}", play.outlet.feed.waiting());
+            assert!(play.outlet.feed.running);
         }
+    }
+
+    #[test]
+    fn starting_waits_for_a_whole_block() {
+        let (mut cap, mut play, _) = bridge(48_000, Arc::new(Shared::new(OFF))).unwrap();
+        for n in 0..6 {
+            cap.push(tone(48_000, n), n * 10_000_000);
+        }
+        // Yeterince ses var ama çağrının boyu bloklara tam bölünmüyor.
+        play.pull(&mut [0.0; 1122], 1, 0);
+        assert!(!play.outlet.feed.running);
+        play.pull(&mut [0.0; BLOCK], 1, 0);
         assert!(play.outlet.feed.running);
+        assert_eq!(play.outlet.ready, 0);
+    }
+
+    /// Çalışırken gelen tek bir garip boy, yarım blokluk gecikmeyi sonsuza dek bırakmaz.
+    #[test]
+    fn a_leftover_is_dropped_in_silence() {
+        let (mut cap, mut play, _) = bridge(48_000, Arc::new(Shared::new(OFF))).unwrap();
+        let mut world = World::new(48_000, 0.0);
+        for call in 0..300 {
+            let frames = if call == 100 { 1122 } else { BLOCK };
+            if call == 100 {
+                // Çıkış takılır, biriken sesi tek seferde ister.
+                world.out_at += 3e7;
+            }
+            // 2. saniyeden sonra konuşan susar.
+            let now = world.step(frames, |n, t| {
+                let loud = if n < 200 { 1.0 } else { 0.0 };
+                cap.push(tone(48_000, n).map(|x| x * loud), t);
+            });
+            play.pull(&mut vec![0.0; frames], 1, now);
+            if call == 150 {
+                assert!(play.outlet.ready > 0, "konuşurken atılırsa çıt sesi duyulur");
+            }
+        }
+        assert_eq!(play.outlet.ready, 0);
+    }
+
+    /// Bazı kablosuz mikrofonlar sesi 30 ms'lik paketlerle verir.
+    #[test]
+    fn large_packets_stop_breaking_the_sound() {
+        let shared = Arc::new(Shared::new(OFF));
+        let (mut cap, mut play, _) = bridge(48_000, shared.clone()).unwrap();
+        let mut world = World::new(48_000, 100.0);
+        let (mut held, mut early) = (vec![], 0);
+        for call in 0..12_000 {
+            let now = world.step(BLOCK, |n, t| {
+                held.push((n, t));
+                if held.len() == 3 {
+                    let at = held[0].1;
+                    cap.push(held.iter().flat_map(|(n, _)| tone(48_000, *n)), at);
+                    held.clear();
+                }
+            });
+            play.pull(&mut [0.0; BLOCK], 1, now);
+            if call == 3000 {
+                early = shared.meters().dropouts;
+            }
+        }
+        assert!(early < 20, "{early} kopma");
+        assert_eq!(shared.meters().dropouts, early, "hâlâ kopuyor");
+        assert!(play.outlet.feed.waiting() < 0.08);
     }
 
     #[test]
@@ -517,7 +616,7 @@ mod tests {
     fn monitor_follows_its_own_clock() {
         for ppm in [-300.0, 300.0] {
             let (mut copy, copies) = RingBuffer::new(24_000);
-            let mut monitor = Monitor::new(copies).unwrap();
+            let mut monitor = Monitor::new(copies, Arc::default()).unwrap();
             let mut world = World::new(48_000, ppm);
             let mut early = 0;
             for call in 0..60_000 {
@@ -537,7 +636,7 @@ mod tests {
     #[test]
     fn monitor_starts_with_fresh_sound() {
         let (mut copy, copies) = RingBuffer::new(24_000);
-        let mut monitor = Monitor::new(copies).unwrap();
+        let mut monitor = Monitor::new(copies, Arc::default()).unwrap();
         while copy.push(0.9).is_ok() {}
         monitor.restart();
         let mut heard = vec![];

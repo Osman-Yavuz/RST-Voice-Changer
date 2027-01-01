@@ -2,7 +2,7 @@
 //! yeniden kurar. Pencere hiçbir zaman aygıt beklemez.
 
 use super::devices::{Device, Problem, Setup, pick, pick_monitor};
-use super::shared::{Meters, Shared};
+use super::shared::{Delays, Meters, Shared};
 use super::stream::System;
 use crate::dsp::engine::Params;
 use crate::lang::t;
@@ -99,12 +99,18 @@ struct Open<S> {
     number: u32,
     microphone: Device,
     output: Device,
-    /// Açık dinleme çıkışı ve numarası.
-    monitor: Option<(u32, Device)>,
+    monitor: Option<Listening>,
     captures: Pulse,
     plays: Pulse,
     /// Aygıt listesine yeniden bakılacak an.
     check_at: Duration,
+}
+
+/// Açık dinleme çıkışı.
+struct Listening {
+    number: u32,
+    device: Device,
+    plays: Pulse,
 }
 
 /// Bir aygıtın hâlâ çalışıp çalışmadığı.
@@ -185,8 +191,8 @@ impl<B: Backend> Manager<B> {
                     self.silent = None;
                     self.say(State::Waiting(Problem::Failed(why)));
                 }
-                Some(open) if open.monitor.as_ref().is_some_and(|m| m.0 == number) => {
-                    self.listen(None);
+                Some(open) if open.monitor.as_ref().is_some_and(|m| m.number == number) => {
+                    self.listen(None, Duration::ZERO);
                     self.tell();
                 }
                 _ => {}
@@ -208,8 +214,16 @@ impl<B: Backend> Manager<B> {
             if no_input || no_output {
                 let device = if no_input { &open.microphone } else { &open.output };
                 self.silent = Some(device.name.clone());
-            } else if now < open.check_at || self.still_right(now) {
-                return self.tell();
+            } else {
+                // Donan dinleme çıkışı kapanır, bir sonraki bakışta yeniden açılır.
+                let heard = self.shared.listens();
+                if open.monitor.as_mut().is_some_and(|m| m.plays.stopped(heard, now)) {
+                    self.listen(None, now);
+                    return self.tell();
+                }
+                if now < open.check_at || self.still_right(now) {
+                    return self.tell();
+                }
             }
             self.open = None;
         } else if self.retry_at.is_some_and(|at| now < at) {
@@ -236,7 +250,7 @@ impl<B: Backend> Manager<B> {
         {
             return false;
         }
-        self.listen(Some(&all));
+        self.listen(Some(&all), now);
         true
     }
 
@@ -257,13 +271,13 @@ impl<B: Backend> Manager<B> {
             plays: Pulse::new(plays, now),
             check_at: now + SECOND,
         });
-        self.listen(Some(&all));
+        self.listen(Some(&all), now);
         Ok(())
     }
 
     /// Dinleme çıkışını ayara ve takılı aygıtlara uydurur. Açılamazsa bir sonraki bakışta
     /// yeniden denenir. `None` kapatır.
-    fn listen(&mut self, all: Option<&[Device]>) {
+    fn listen(&mut self, all: Option<&[Device]>, now: Duration) {
         let alarm = self.alarm();
         let Some(open) = &mut self.open else { return };
         let wanted = all
@@ -271,10 +285,14 @@ impl<B: Backend> Manager<B> {
             .and_then(pick_monitor)
             // Aynı aygıtta ses iki kez duyulurdu.
             .filter(|d| d.id != open.output.id);
-        if wanted.map(|d| &d.id) != open.monitor.as_ref().map(|m| &m.1.id) {
-            let number = alarm.number;
+        if wanted.map(|d| &d.id) != open.monitor.as_ref().map(|m| &m.device.id) {
+            let (number, heard) = (alarm.number, self.shared.listens());
             let done = guard(|| self.backend.monitor(&mut open.session, wanted, alarm));
-            open.monitor = wanted.filter(|_| done.is_ok()).map(|d| (number, d.clone()));
+            open.monitor = wanted.filter(|_| done.is_ok()).map(|d| Listening {
+                number,
+                device: d.clone(),
+                plays: Pulse::new(heard, now),
+            });
         }
     }
 
@@ -286,7 +304,7 @@ impl<B: Backend> Manager<B> {
             State::Running {
                 microphone: open.microphone.name.clone(),
                 output: open.output.name.clone(),
-                monitor: open.monitor.as_ref().map(|m| m.1.name.clone()),
+                monitor: open.monitor.as_ref().map(|m| m.device.name.clone()),
             }
         } else if let Some(name) = &self.silent {
             State::Waiting(Problem::Silent(name.clone()))
@@ -362,6 +380,10 @@ impl Live {
 
     pub fn meters(&self) -> Meters {
         self.shared.meters()
+    }
+
+    pub fn delays(&self) -> Option<Delays> {
+        self.shared.delays()
     }
 }
 
@@ -466,6 +488,8 @@ mod tests {
         now: Duration,
         /// Aygıtlar ses alıp veriyor mu.
         sound: bool,
+        /// Dinleme çıkışı ses istiyor mu.
+        listens: bool,
     }
 
     impl Test {
@@ -475,7 +499,7 @@ mod tests {
             let shared = Arc::new(Shared::new(Params::from_preset(&PRESETS[0], false)));
             let state = Arc::new(Mutex::new(State::Starting));
             let manager = Manager::new(Fake(world.clone()), setup, shared, state, events);
-            Test { world, manager, inbox, now: Duration::ZERO, sound: true }
+            Test { world, manager, inbox, now: Duration::ZERO, sound: true, listens: true }
         }
 
         fn run(&mut self, time: Duration) {
@@ -484,6 +508,9 @@ mod tests {
                 if self.sound {
                     self.manager.shared.saw_input(0.1);
                     self.manager.shared.saw_output(0.1);
+                }
+                if self.listens {
+                    self.manager.shared.saw_monitor();
                 }
                 while let Ok(e) = self.inbox.try_recv() {
                     self.manager.handle(e);
@@ -747,6 +774,30 @@ mod tests {
         t.run(2 * SECOND);
         assert_eq!(t.monitor().as_deref(), Some("Hoparlör"));
         assert_eq!(t.world.lock().unwrap().opened.len(), 1);
+    }
+
+    #[test]
+    fn a_frozen_monitor_is_reopened() {
+        let mut t = Test::new(listening());
+        t.run(10 * SECOND);
+        t.listens = false;
+        t.run(2 * SECOND);
+        t.listens = true;
+        t.run(10 * SECOND);
+        assert_eq!(t.monitor().as_deref(), Some("Hoparlör"));
+        let name = || Some("Hoparlör".into());
+        let w = t.world.lock().unwrap();
+        assert_eq!(w.monitors, [name(), None, name()]);
+        assert_eq!(w.opened.len(), 1, "asıl ses kesildi");
+    }
+
+    #[test]
+    fn the_device_list_is_read_once_a_second() {
+        let mut t = Test::new(Setup::default());
+        t.run(SECOND);
+        assert_eq!(t.world.lock().unwrap().tries, 1);
+        t.run(9 * SECOND);
+        assert!((9..=10).contains(&t.world.lock().unwrap().tries));
     }
 
     #[test]

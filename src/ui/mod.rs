@@ -497,9 +497,10 @@ impl Screen {
         let text = if self.setup.monitor && monitor.is_none() {
             t("Seni dinletecek bir kulaklık bulunamadı.", "No headphones found to play your voice.")
         } else if self.to_cable() {
-            t(
-                "Discord'da mikrofon olarak CABLE Output'u seç.",
-                "In Discord, choose CABLE Output as your microphone.",
+            let name = devices::cable_microphone(&self.devices);
+            &say!(
+                "Discord'da \"{name}\" mikrofonunu seç.",
+                "In Discord, choose \"{name}\" as your microphone."
             )
         } else {
             t(

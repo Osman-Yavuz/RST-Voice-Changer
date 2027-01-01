@@ -46,8 +46,8 @@ impl Problem {
     pub fn text(&self) -> String {
         match self {
             Problem::NoMicrophone => t(
-                "Kullanılabilir mikrofon bulunamadı. Bir mikrofon tak; VB- \
-                 CABLE'ın \"CABLE Output\" ucu mikrofon olarak seçilemez.",
+                "Kullanılabilir mikrofon bulunamadı. Bir mikrofon tak; \
+                 VB-CABLE'ın \"CABLE Output\" ucu mikrofon olarak seçilemez.",
                 "No usable microphone found. Connect one; VB-CABLE's \"CABLE \
                  Output\" end can't be used as the microphone here.",
             )
@@ -154,7 +154,16 @@ pub fn pick<'a>(all: &'a [Device], setup: &Setup) -> Result<(&'a Device, &'a Dev
 
 /// Kablonun, sesi verdiğimiz ucu.
 pub fn cable(all: &[Device]) -> Option<&Device> {
-    all.iter().find(|d| !d.input && d.cable && d.name.starts_with("CABLE Input"))
+    let mut ends = all.iter().filter(|d| !d.input && d.cable);
+    // Kullanıcı ucun adını değiştirmiş olabilir; on altı kanallı uç başka bir aygıttır.
+    let renamed = ends.clone().find(|d| !d.name.starts_with("CABLE In 16"));
+    ends.find(|d| d.name.starts_with("CABLE Input")).or(renamed)
+}
+
+/// Kablonun öteki ucunun adı: Discord'da mikrofon olarak bu seçilir.
+pub fn cable_microphone(all: &[Device]) -> &str {
+    let end = all.iter().find(|d| d.input && d.cable);
+    end.and_then(|d| d.name.split(" (").next()).unwrap_or("CABLE Output")
 }
 
 /// "Kendimi duy" çıkışı. Kabloya gitmez: ses karşı tarafa iki kez ulaşırdı.
@@ -164,9 +173,10 @@ pub fn pick_monitor(all: &[Device]) -> Option<&Device> {
     real.find(|d| d.default).or(first)
 }
 
-/// VB-CABLE'ın aygıt adları "CABLE Input (VB-Audio Virtual Cable)" biçimindedir.
+/// VB-CABLE'ın aygıt adları "CABLE Input (VB-Audio Virtual Cable)" biçimindedir. Baştaki
+/// adı kullanıcı değiştirebilir, sürücünün adını değiştiremez.
 fn is_cable(name: &str, driver: &str) -> bool {
-    name.starts_with("CABLE") && (name.contains("VB-Audio") || driver.contains("VB-Audio"))
+    [name, driver].iter().any(|s| s.contains("VB-Audio Virtual Cable"))
 }
 
 #[cfg(test)]
@@ -218,7 +228,29 @@ mod tests {
         assert_eq!(output, OUT_END);
         assert!(is_cable("CABLE Input", "VB-Audio Virtual Cable"));
         assert!(!is_cable("CABLE Input", "Başka Üretici"));
+        assert!(!is_cable("VoiceMeeter Input", "VB-Audio VoiceMeeter VAIO"));
         assert!(!is_cable("Mikrofon (Realtek(R) Audio)", "Realtek(R) Audio"));
+    }
+
+    #[test]
+    fn a_renamed_cable_is_still_the_cable() {
+        let mut all = computer();
+        for d in &mut all {
+            d.name = match d.name.as_str() {
+                OUT_END => "Yayın (VB-Audio Virtual Cable)".into(),
+                MIC_END => "Discord (VB-Audio Virtual Cable)".into(),
+                _ => continue,
+            };
+            d.cable = is_cable(&d.name, "");
+        }
+        assert!(is_cable("Yayın", "VB-Audio Virtual Cable"));
+        let (microphone, output) = names(&all, &Setup::default()).unwrap();
+        assert_eq!(microphone, "Mikrofon (Realtek(R) Audio)");
+        assert_eq!(output, "Yayın (VB-Audio Virtual Cable)");
+        assert_eq!(names(&all, &with(Some(MIC_END), None)), Err(Problem::NoMicrophone));
+        assert_eq!(cable_microphone(&all), "Discord");
+        assert_eq!(cable_microphone(&computer()), "CABLE Output");
+        assert_eq!(cable_microphone(&[]), "CABLE Output");
     }
 
     #[test]

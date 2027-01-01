@@ -70,7 +70,16 @@ fn main() -> Result<(), String> {
                         Err(p) => println!("Ölçülemedi: {}", p.text()),
                     }
                 }
-                "q" => return Ok(()),
+                "q" => {
+                    if let Some(d) = live.delays() {
+                        println!(
+                            "Programın hesabıyla gecikme: çoğunlukla {} ms, %95'i {} ms'den \
+                             kısa, en uzunu {} ms.",
+                            d.usual, d.p95, d.worst
+                        );
+                    }
+                    return Ok(());
+                }
                 key => match key.parse::<usize>() {
                     Ok(i) if i < PRESETS.len() => preset = i,
                     _ => println!("{HELP}"),

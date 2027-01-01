@@ -117,6 +117,31 @@ mod tests {
         }
     }
 
+    /// Perde kayarken tahmin, söylediği ana ait olmalı; yoksa ses kaymada bozulur.
+    #[test]
+    fn the_estimate_belongs_to_its_time() {
+        let (from, speed) = (120.0f64, 300.0);
+        let turns = |t: f64| from * t + speed * t * t / 2.0;
+        let x: Vec<f32> = (0..48_000)
+            .map(|i| {
+                let phase = turns(i as f64 / 48_000.0) * std::f64::consts::TAU;
+                (1..5).map(|k| 0.2 * (phase * k as f64).sin() as f32 / k as f32).sum()
+            })
+            .collect();
+        let errors: Vec<f64> = track(&x)
+            .iter()
+            .enumerate()
+            .skip(10)
+            .map(|(n, e)| {
+                let at = ((n + 1) * BLOCK - PitchTracker::CENTER_DELAY) as f64 / 48_000.0;
+                48_000.0 / e.period as f64 / (from + speed * at) - 1.0
+            })
+            .collect();
+        let mean = errors.iter().sum::<f64>() / errors.len() as f64;
+        // Kısa dalgalarda pencerenin ortası birkaç ms daha geridedir; bu hızda %0,7 eder.
+        assert!(mean.abs() < 0.009, "ortalama kayma %{:.2}", mean * 100.0);
+    }
+
     #[test]
     fn noise_and_silence_are_unvoiced() {
         let unvoiced = |x: &[f32]| {
