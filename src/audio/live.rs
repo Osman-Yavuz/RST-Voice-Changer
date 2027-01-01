@@ -44,6 +44,11 @@ pub struct Alarm {
 }
 
 impl Alarm {
+    /// Kimsenin duymadığı alarm.
+    pub(super) fn unheard() -> Self {
+        Alarm { events: channel().0, number: 0 }
+    }
+
     pub fn ring(&self, why: String) {
         let _ = self.events.send(Event::Broken(self.number, why));
     }

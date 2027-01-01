@@ -254,6 +254,17 @@ impl Monitor {
     }
 }
 
+/// Ses ve paketlerinin damgaları.
+pub(super) type Recorded = (Consumer<f32>, Consumer<(u64, u64)>);
+
+/// Motora bağlı olmayan, `secs` saniyeyi belleğe alan bir mikrofon ucu.
+pub(super) fn recorder(rate: u32, secs: usize) -> (Capture, Recorded) {
+    let (ring, samples) = RingBuffer::new(rate as usize * secs);
+    // Paketler 10 ms'dir; kısa gelirlerse de yer kalsın.
+    let (stamps, times) = RingBuffer::new(1000 * secs);
+    (Capture { ring, stamps, pushed: 0, shared: Arc::default() }, (samples, times))
+}
+
 /// `rate` mikrofonun hızıdır; desteklenmiyorsa `None`.
 pub fn bridge(rate: u32, shared: Arc<Shared>) -> Option<(Capture, Playback, Monitor)> {
     let (ring, samples) = RingBuffer::new(rate as usize / 2);

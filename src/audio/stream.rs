@@ -1,8 +1,9 @@
 //! `cpal` ile aygıtları açar. Karar vermez; kararlar `live` ve `devices` içindedir.
 
-use super::bridge::{Capture, Monitor, bridge};
+use super::bridge::{Capture, Monitor, bridge, recorder};
 use super::devices::{Device, Problem, list};
 use super::live::{Alarm, Backend};
+use super::measure::Recording;
 use super::shared::Shared;
 use crate::dsp::SAMPLE_RATE;
 use crate::win::raise_audio_priority;
@@ -10,6 +11,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 pub struct System;
 
@@ -52,21 +54,13 @@ impl Backend for System {
         shared: &Arc<Shared>,
         alarm: Alarm,
     ) -> Result<Session, Problem> {
-        let input = find(microphone).ok_or(Problem::MicrophoneMissing)?;
-        let found = input.default_input_config().map_err(microphone_problem)?;
-        let (capture, mut playback, monitor) =
-            bridge(found.sample_rate(), shared.clone()).ok_or(Problem::UnsupportedFormat)?;
-        let format = found.sample_format();
-        let config = StreamConfig { buffer_size: BufferSize::Default, ..found.config() };
-        let listen = match format {
-            SampleFormat::F32 => listen::<f32>,
-            SampleFormat::I16 => listen::<i16>,
-            SampleFormat::I32 => listen::<i32>,
-            _ => return Err(Problem::UnsupportedFormat),
-        };
-        let microphone =
-            listen(&input, config, capture, alarm.clone()).map_err(microphone_problem)?;
-
+        let mut ends = None;
+        let microphone = hear(microphone, alarm.clone(), |rate| {
+            let (capture, playback, monitor) = bridge(rate, shared.clone())?;
+            ends = Some((playback, monitor));
+            Some(capture)
+        })?;
+        let (mut playback, monitor) = ends.ok_or(Problem::UnsupportedFormat)?;
         let output = speak(output, &alarm, move |out, played_ns| playback.pull(out, 2, played_ns))?;
         microphone.play().map_err(microphone_problem)?;
         output.play().map_err(failed)?;
@@ -133,6 +127,49 @@ fn speak(
 
 fn find(device: &Device) -> Option<cpal::Device> {
     cpal::default_host().device_by_id(&device.id.parse().ok()?)
+}
+
+/// Mikrofonu kendi hızında açar. `make` o hıza göre sesin gideceği ucu kurar.
+fn hear(
+    device: &Device,
+    alarm: Alarm,
+    make: impl FnOnce(u32) -> Option<Capture>,
+) -> Result<cpal::Stream, Problem> {
+    let input = find(device).ok_or(Problem::MicrophoneMissing)?;
+    let found = input.default_input_config().map_err(microphone_problem)?;
+    let listen = match found.sample_format() {
+        SampleFormat::F32 => listen::<f32>,
+        SampleFormat::I16 => listen::<i16>,
+        SampleFormat::I32 => listen::<i32>,
+        _ => return Err(Problem::UnsupportedFormat),
+    };
+    let capture = make(found.sample_rate()).ok_or(Problem::UnsupportedFormat)?;
+    let config = StreamConfig { buffer_size: BufferSize::Default, ..found.config() };
+    listen(&input, config, capture, alarm).map_err(microphone_problem)
+}
+
+/// İki aygıtı aynı anda `time` boyunca belleğe kaydeder.
+pub(super) fn record(devices: [&Device; 2], time: Duration) -> Result<[Recording; 2], Problem> {
+    let open = |device| {
+        let mut end = None;
+        let stream = hear(device, Alarm::unheard(), |rate| {
+            let (capture, recorded) = recorder(rate, time.as_secs() as usize + 1);
+            end = Some((rate, recorded));
+            Some(capture)
+        })?;
+        stream.play().map_err(microphone_problem)?;
+        Ok((stream, end.ok_or(Problem::UnsupportedFormat)?))
+    };
+    let (first, second) = (open(devices[0])?, open(devices[1])?);
+    std::thread::sleep(time);
+    Ok([first, second].map(|(stream, (rate, (mut samples, mut stamps)))| {
+        drop(stream);
+        Recording {
+            rate: rate as f64,
+            samples: std::iter::from_fn(|| samples.pop().ok()).collect(),
+            stamps: std::iter::from_fn(|| stamps.pop().ok()).collect(),
+        }
+    }))
 }
 
 fn listen<T: SizedSample>(

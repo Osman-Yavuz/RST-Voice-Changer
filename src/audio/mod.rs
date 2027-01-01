@@ -4,6 +4,7 @@
 pub mod bridge;
 pub mod devices;
 pub mod live;
+pub mod measure;
 mod resample;
 pub mod shared;
 mod stream;
