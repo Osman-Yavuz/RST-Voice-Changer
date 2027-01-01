@@ -57,6 +57,14 @@ fn says(id: &str) -> &'static str {
         "robot" => t("Tek perdede, makine gibi", "One flat note, like a machine"),
         "telsiz" => t("Telsizden gelir gibi", "Like a walkie-talkie"),
         "magara" => t("Derinden ve yankılı", "Distant, with an echo"),
+        "canavar" => t("Kalın ve hırıltılı", "Deep and growling"),
+        "uzayli" => t("Madeni ve dalgalı", "Metallic and wavy"),
+        "hayalet" => t("Titrek, uzaktan gelir", "Shaky, from far away"),
+        "koro" => t("Birkaç kişi bir ağızdan", "Several people at once"),
+        "sualti" => t("Boğuk ve kabarcıklı", "Muffled, with bubbles"),
+        "megafon" => t("Cızırtılı ve keskin", "Harsh and sharp"),
+        "dag" => t("Sözlerin geri döner", "Your words come back"),
+        "dede" => t("Titreyen, yaşlı bir ses", "An old, trembling voice"),
         _ => t("Değişmeden gider", "Sent as it is"),
     }
 }
@@ -64,7 +72,7 @@ fn says(id: &str) -> &'static str {
 /// Pencerenin gösterdiği ve değiştirdiği her şey. Sese yalnızca `App` dokunur.
 pub struct Screen {
     pub voice: usize,
-    tunes: [Tune; 8],
+    tunes: [Tune; PRESETS.len()],
     pub on: bool,
     pub denoise: bool,
     pub setup: Setup,
@@ -340,13 +348,16 @@ impl Screen {
 
         let fit = match preset.id {
             "telsiz" => 3.2,
-            "ince" => 2.95,
+            "ince" | "dag" => 2.95,
             _ => 2.75,
         };
         let r = (room.height() / fit).min(room.width() / 3.3).max(40.0);
         let floor = room.bottom() + if wide { 0.0 } else { 18.0 };
         let (sit, body) = match preset.id {
-            "magara" => (1.0, false),
+            "magara" | "dag" => (1.0, false),
+            "hayalet" => (1.2, false),
+            "megafon" => (1.3, false),
+            "koro" => (1.0, true),
             "telsiz" => (1.06, false),
             "dev" => (1.0, true),
             _ => (1.16, true),
@@ -355,7 +366,8 @@ impl Screen {
         let p = ui.painter().with_clip_rect(room.expand2(vec2(0.0, 18.0)).with_max_y(floor));
         let down = vec2(0.0, self.rise * r * 1.2);
         if body {
-            let wide = vec2(if preset.id == "dev" { 1.75 } else { 1.25 }, 0.62) * r;
+            let wide =
+                vec2(if matches!(preset.id, "dev" | "koro") { 1.75 } else { 1.25 }, 0.62) * r;
             p.add(egui::Shape::ellipse_filled(
                 pos2(middle.x, floor + r * 0.22) + down,
                 wide,
@@ -581,28 +593,56 @@ impl Screen {
 
         let window = ui.ctx().content_rect();
         let room = (window.bottom() - rect.bottom()).max(rect.top() - window.top()) - 34.0;
-        let row = (room / 8.0).clamp(46.0, 58.0);
+        // Geniş pencerede iki sütun: bütün sesler kaydırmadan görünür.
+        let columns = if window.width() >= WIDE { 2 } else { 1 };
+        let menu = if columns == 2 { wide.max(620.0) } else { wide } - 6.0;
+        let long = PRESETS.len().div_ceil(columns);
+        let row = (room / long as f32).clamp(46.0, 58.0);
         let fresh = r.clicked() && !open;
         let frame = Frame::new()
             .fill(theme::tone("").ink)
             .corner_radius(16)
             .inner_margin(3)
             .shadow(ui.visuals().popup_shadow);
-        Popup::menu(&r).frame(frame).gap(6.0).width(wide - 6.0).show(|ui| {
-            ui.set_width(wide - 6.0);
+        Popup::menu(&r).frame(frame).gap(6.0).width(menu).show(|ui| {
+            ui.set_width(menu);
             // Açılır pencere kendiliğinden 400 noktada keserdi.
             ui.set_max_height(room.max(row * 2.5));
             ScrollArea::vertical().show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for voice in 0..PRESETS.len() {
-                    self.row(ui, vec2(wide - 6.0, row), voice, fresh);
-                }
+                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                ui.horizontal_top(|ui| {
+                    for column in 0..columns {
+                        ui.vertical(|ui| {
+                            for voice in (0..PRESETS.len()).skip(column * long).take(long) {
+                                let first = voice % long == 0;
+                                let last = voice % long == long - 1;
+                                // Yalnızca menünün dört köşesi yuvarlaktır.
+                                let round = |on: bool| if on { 13 } else { 0 };
+                                let corners = egui::CornerRadius {
+                                    nw: round(first && column == 0),
+                                    ne: round(first && column == columns - 1),
+                                    sw: round(last && column == 0),
+                                    se: round(last && column == columns - 1),
+                                };
+                                let size = vec2(menu / columns as f32, row);
+                                self.row(ui, size, voice, corners, fresh);
+                            }
+                        });
+                    }
+                });
             });
         });
     }
 
     /// Menüdeki bir ses: kendi renginde bir satır, yüzü, adı ve tarifi.
-    fn row(&mut self, ui: &mut Ui, size: egui::Vec2, voice: usize, fresh: bool) {
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        size: egui::Vec2,
+        voice: usize,
+        corners: egui::CornerRadius,
+        fresh: bool,
+    ) {
         let (preset, chosen) = (&PRESETS[voice], self.voice == voice);
         let tone = theme::tone(preset.id);
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
@@ -614,15 +654,12 @@ impl Screen {
             r.scroll_to_me(Some(Align::Center));
         }
         let near = r.hovered() || r.has_focus();
-        let round = |on: bool| if on { 13 } else { 0 };
-        let (top, low) = (round(voice == 0), round(voice == PRESETS.len() - 1));
-        let corners = egui::CornerRadius { nw: top, ne: top, sw: low, se: low };
         // Komşu satırların arasında kenar yumuşatmasından çizgi kalmasın.
         let whole = Rect::from_min_max(rect.min.round(), rect.max.round());
         let p = ui.painter().with_clip_rect(whole.intersect(ui.clip_rect()));
         p.rect_filled(whole, corners, if near { tone.mix(0.12) } else { tone.back });
 
-        let small = matches!(preset.id, "telsiz" | "ince");
+        let small = matches!(preset.id, "telsiz" | "ince" | "dag");
         let face = size.y * if small { 0.34 } else { 0.38 };
         let lift = ui.ctx().animate_bool_responsive(r.id.with("near"), near) * 3.0;
         let middle = pos2(rect.left() + 44.0, rect.center().y + size.y * 0.08 - lift);
@@ -1068,7 +1105,7 @@ mod tests {
     #[test]
     fn the_menu_shows_the_chosen_voice_at_every_size() {
         for (w, height) in SIZES {
-            for voice in [0, 7] {
+            for voice in [0, 7, 15] {
                 let screen = Screen { voice, state: running(), ..Default::default() };
                 let mut h = window_of(vec2(w, height), screen);
                 h.get_by_label("Ses").scroll_to_me();

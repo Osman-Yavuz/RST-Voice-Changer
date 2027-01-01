@@ -31,7 +31,7 @@ const fn preset(
     Preset { id, names, pitch, formant, effect }
 }
 
-pub const PRESETS: [Preset; 8] = [
+pub const PRESETS: [Preset; 16] = [
     preset("kendi", ["Kendi sesim", "My voice"], Pitch::Shift(0.0), 0.0, Effect::None),
     preset("kalin", ["Kalın", "Deep"], Pitch::Shift(-4.0), -2.0, Effect::None),
     preset("ince", ["İnce", "High"], Pitch::Shift(5.0), 2.5, Effect::None),
@@ -40,4 +40,12 @@ pub const PRESETS: [Preset; 8] = [
     preset("robot", ["Robot", "Robot"], Pitch::Fixed(110.0), 0.0, Effect::None),
     preset("telsiz", ["Telsiz", "Radio"], Pitch::Shift(0.0), 0.0, Effect::Radio),
     preset("magara", ["Mağara", "Cave"], Pitch::Shift(-1.0), 0.0, Effect::Cave),
+    preset("canavar", ["Canavar", "Monster"], Pitch::Shift(-7.0), -3.0, Effect::Monster),
+    preset("uzayli", ["Uzaylı", "Alien"], Pitch::Shift(4.0), -3.0, Effect::Alien),
+    preset("hayalet", ["Hayalet", "Ghost"], Pitch::Shift(3.0), -1.0, Effect::Ghost),
+    preset("koro", ["Koro", "Choir"], Pitch::Shift(0.0), 0.0, Effect::Choir),
+    preset("sualti", ["Su altı", "Underwater"], Pitch::Shift(-2.0), 0.0, Effect::Underwater),
+    preset("megafon", ["Megafon", "Megaphone"], Pitch::Shift(0.0), 0.0, Effect::Megaphone),
+    preset("dag", ["Dağ", "Mountain"], Pitch::Shift(0.0), 0.0, Effect::Mountain),
+    preset("dede", ["Dede", "Grandpa"], Pitch::Shift(1.0), 1.0, Effect::Grandpa),
 ];

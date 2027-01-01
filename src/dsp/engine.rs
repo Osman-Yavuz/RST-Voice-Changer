@@ -179,6 +179,18 @@ mod tests {
         }
     }
 
+    /// Ses değiştirince karşı taraf sesi açıp kısmak zorunda kalmaz.
+    #[test]
+    fn every_voice_is_about_as_loud_as_your_own() {
+        let x = voice(130.0, 900.0, 2.0);
+        let level = |p: &Preset| rms(&run(Params::from_preset(p, false), &x)[48_000..]);
+        let own = level(&PRESETS[0]);
+        for p in &PRESETS {
+            let db = 20.0 * (level(p) / own).log10();
+            assert!(db.abs() < 6.0, "{}: {db} dB", p.id);
+        }
+    }
+
     #[test]
     fn broken_samples_do_not_poison_the_engine() {
         let p = Params { denoise: true, pitch: Pitch::Shift(-4.0), ..PLAIN };

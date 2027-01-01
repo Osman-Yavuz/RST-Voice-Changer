@@ -70,17 +70,12 @@ impl Shared {
             Pitch::Shift(v) => (0, v),
             Pitch::Fixed(v) => (FIXED, v),
         };
-        let effect = match p.effect {
-            Effect::None => 0u64,
-            Effect::Radio => 1,
-            Effect::Cave => 2,
-        };
         // Karakter yüzde bir yarım ses olarak 16 bite sığar.
         let formant = (p.formant * 100.0).round() as i16 as u16;
         let flags = if p.enabled { ENABLED } else { 0 } | if p.denoise { DENOISE } else { 0 };
         let all = (pitch.to_bits() as u64) << PITCH
             | (formant as u64) << FORMANT
-            | effect << EFFECT
+            | (p.effect as u64) << EFFECT
             | fixed
             | flags;
         self.params.store(all, Relaxed);
@@ -94,11 +89,7 @@ impl Shared {
             denoise: all & DENOISE != 0,
             pitch: if all & FIXED != 0 { Pitch::Fixed(pitch) } else { Pitch::Shift(pitch) },
             formant: (all >> FORMANT) as u16 as i16 as f32 / 100.0,
-            effect: match all >> EFFECT & 3 {
-                1 => Effect::Radio,
-                2 => Effect::Cave,
-                _ => Effect::None,
-            },
+            effect: Effect::ALL[(all >> EFFECT & 15) as usize % Effect::ALL.len()],
         }
     }
 

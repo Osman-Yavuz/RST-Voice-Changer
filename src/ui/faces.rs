@@ -92,23 +92,27 @@ impl Pen<'_> {
 
     fn eyes(&self, apart: f32, y: f32, size: f32, skin: Color32) {
         for x in [-apart, apart] {
-            if self.mood.eyes < 0.15 {
-                let lid = if skin == DARK { WHITE } else { DARK };
-                let drop = size * 0.5;
-                self.curve((x - size, y), (x, y + drop * 1.6), (x + size, y), size * 0.34, lid);
-                continue;
-            }
-            self.oval((x, y), (size, size * self.mood.eyes), WHITE);
-            let look = self.mood.look * size * 0.38;
-            let pupil = size * 0.56;
-            let at = (x + look.x, y + look.y * self.mood.eyes);
-            self.oval(at, (pupil, pupil * self.mood.eyes), DARK);
-            self.oval(
-                (at.0 - pupil * 0.3, at.1 - pupil * 0.35 * self.mood.eyes),
-                (pupil * 0.28, pupil * 0.28 * self.mood.eyes),
-                WHITE,
-            );
+            self.eye((x, y), size, skin);
         }
+    }
+
+    fn eye(&self, (x, y): (f32, f32), size: f32, skin: Color32) {
+        if self.mood.eyes < 0.15 {
+            let lid = if skin == DARK { WHITE } else { DARK };
+            let drop = size * 0.5;
+            self.curve((x - size, y), (x, y + drop * 1.6), (x + size, y), size * 0.34, lid);
+            return;
+        }
+        self.oval((x, y), (size, size * self.mood.eyes), WHITE);
+        let look = self.mood.look * size * 0.38;
+        let pupil = size * 0.56;
+        let at = (x + look.x, y + look.y * self.mood.eyes);
+        self.oval(at, (pupil, pupil * self.mood.eyes), DARK);
+        self.oval(
+            (at.0 - pupil * 0.3, at.1 - pupil * 0.35 * self.mood.eyes),
+            (pupil * 0.28, pupil * 0.28 * self.mood.eyes),
+            WHITE,
+        );
     }
 
     /// Susunca gülümseme, konuşunca açılan ağız.
@@ -152,6 +156,14 @@ pub fn draw(p: &Painter, id: &str, center: Pos2, r: f32, mood: Mood, back: Color
         "robot" => robot(pen),
         "telsiz" => radio(pen),
         "magara" => cave(pen, back),
+        "canavar" => monster(pen),
+        "uzayli" => alien(pen),
+        "hayalet" => ghost(pen),
+        "koro" => choir(pen),
+        "sualti" => diver(pen),
+        "megafon" => megaphone(pen, back),
+        "dag" => mountain(pen, back),
+        "dede" => grandpa(pen),
         _ => own(pen),
     }
 }
@@ -341,6 +353,221 @@ fn cave(d: &Pen, back: Color32) {
         let look = d.mood.look * 0.05;
         d.oval((x + look.x, y + look.y), (0.06, 0.12 * d.mood.eyes), DARK);
     }
+}
+
+/// Canavar: tek göz, dikenli post, testere dişler.
+fn monster(d: &Pen) {
+    let (fur, light) = (Color32::from_rgb(0xF0, 0x5A, 0x8C), Color32::from_rgb(0xFF, 0x8F, 0xB0));
+    for i in 0..18 {
+        let a = i as f32 / 18.0 * TAU;
+        let side = |turn: f32, far: f32| (far * (a + turn).cos(), far * (a + turn).sin());
+        let long = if i % 2 == 0 { 1.26 } else { 1.14 };
+        d.poly(&[side(-0.2, 0.9), side(0.0, long), side(0.2, 0.9)], fur);
+    }
+    d.oval((0.0, 0.0), (1.02, 1.0), fur);
+    for (x, y, size) in [(-0.68, 0.16, 0.08), (0.7, 0.06, 0.1), (0.56, -0.62, 0.06)] {
+        d.oval((x, y), (size, size), light);
+    }
+    d.eye((0.0, -0.32), 0.38, fur);
+    let h = 0.1 + 0.34 * d.mood.mouth;
+    d.blob((0.0, 0.48), (0.62, h), 3.0, DARK);
+    for i in -2..=2i32 {
+        let x = i as f32 * 0.22;
+        let top = 0.48 - h * 0.96;
+        d.poly(&[(x - 0.1, top), (x + 0.1, top), (x, top + 0.2)], WHITE);
+    }
+}
+
+/// Uzaylı: aşağı doğru daralan baş, yatık kara gözler.
+fn alien(d: &Pen) {
+    let (skin, shade) = (Color32::from_rgb(0x2F, 0x8F, 0x83), Color32::from_rgb(0x1F, 0x6B, 0x66));
+    let lamp = Color32::from_rgb(0xFF, 0x7A, 0x5C);
+    for s in [-1.0, 1.0] {
+        d.curve((s * 0.36, -0.8), (s * 0.42, -1.1), (s * 0.66, -1.2), 0.06, shade);
+        d.oval(
+            (s * 0.68, -1.22),
+            (0.11, 0.11),
+            shade.lerp_to_gamma(lamp, 0.5 + 0.5 * d.mood.mouth),
+        );
+    }
+    let head: Vec<_> = (0..72)
+        .map(|i| i as f32 / 72.0 * TAU)
+        .map(|a| ((0.98 - 0.24 * a.sin()) * a.cos(), a.sin() - 0.02))
+        .collect();
+    d.poly(&head, skin);
+    for s in [-1.0, 1.0] {
+        let (x, y, open) = (s * 0.42, -0.1, d.mood.eyes);
+        if open < 0.15 {
+            d.curve((x - 0.24, y - s * 0.1), (x, y + 0.14), (x + 0.24, y + s * 0.1), 0.06, DARK);
+            continue;
+        }
+        // Dış köşesi yukarıda, yatık yumurta.
+        let lean = -s * 0.45f32;
+        let eye: Vec<_> = (0..48)
+            .map(|i| i as f32 / 48.0 * TAU)
+            .map(|a| (0.34 * a.cos(), 0.23 * open * a.sin()))
+            .map(|(u, v)| {
+                (x + u * lean.cos() - v * lean.sin(), y + u * lean.sin() + v * lean.cos())
+            })
+            .collect();
+        d.poly(&eye, DARK);
+        let look = d.mood.look * 0.09;
+        d.oval((x + look.x - 0.05, y + look.y - 0.06 * open), (0.07, 0.07 * open), WHITE);
+    }
+    d.mouth(0.5, 0.18, 0.24, DARK);
+}
+
+/// Hayalet: dalgalı etekli çarşaf, konuşunca yuvarlanan ağız.
+fn ghost(d: &Pen) {
+    let (sheet, shade) = (WHITE, Color32::from_rgb(0xD9, 0xD6, 0xEA));
+    for s in [-1.0, 1.0] {
+        d.oval((s * 0.86, 0.26), (0.24, 0.17), sheet);
+    }
+    d.block((0.0, 0.36), (0.797, 0.48), 0.0, sheet);
+    d.blob((0.0, -0.12), (0.8, 0.96), 2.3, sheet);
+    for i in 0..4 {
+        d.oval((-0.6 + i as f32 * 0.4, 0.86), (0.2, 0.24), sheet);
+    }
+    for s in [-1.0, 1.0] {
+        d.oval((s * 0.5, 0.2), (0.13, 0.08), shade);
+        let (x, y) = (s * 0.3, -0.18);
+        if d.mood.eyes < 0.15 {
+            d.curve((x - 0.14, y), (x, y + 0.12), (x + 0.14, y), 0.06, DARK);
+            continue;
+        }
+        let look = d.mood.look * 0.07;
+        d.oval((x + look.x, y + look.y), (0.13, 0.21 * d.mood.eyes), DARK);
+        d.oval((x + look.x - 0.04, y + look.y - 0.08), (0.04, 0.05 * d.mood.eyes), WHITE);
+    }
+    let open = d.mood.mouth;
+    d.oval((0.0, 0.32 + 0.1 * open), (0.1 + 0.08 * open, 0.06 + 0.22 * open), DARK);
+}
+
+/// Koro: ağızlarını sırayla açan üç kişi.
+fn choir(d: &Pen) {
+    let singer = |x: f32, y: f32, size: f32, skin: Color32, hair: Color32, mouth: f32| {
+        let p = Pen { p: d.p, center: d.at(x, y), r: d.r * size, mood: Mood { mouth, ..d.mood } };
+        p.oval((0.0, -0.1), (0.98, 1.06), hair);
+        p.blob((0.0, 0.1), (0.86, 0.94), 2.4, skin);
+        p.eyes(0.34, -0.1, 0.19, skin);
+        let open = p.mood.mouth;
+        if open < 0.06 {
+            p.mouth(0.42, 0.26, 0.3, DARK);
+        } else {
+            p.oval((0.0, 0.52), (0.16 + 0.08 * open, 0.08 + 0.26 * open), DARK);
+        }
+    };
+    let open = d.mood.mouth;
+    let rgb = Color32::from_rgb;
+    singer(-0.86, 0.26, 0.66, rgb(0x8A, 0x4F, 0x34), DARK, (open * 1.3 - 0.1).clamp(0.0, 1.0));
+    singer(0.86, 0.26, 0.66, rgb(0xFF, 0xDF, 0xB8), rgb(0xC2, 0x3B, 0x2E), open * 0.7);
+    singer(0.0, 0.08, 0.86, rgb(0xFF, 0xC8, 0x5A), rgb(0x3C, 0x3A, 0x8C), open);
+}
+
+/// Su altı: maskeli ve şnorkelli dalgıç; konuştukça kabarcık çıkar.
+fn diver(d: &Pen) {
+    let (skin, mask) = (Color32::from_rgb(0xFF, 0xB0, 0x86), Color32::from_rgb(0xFF, 0xC9, 0x3C));
+    let (cap, water) = (Color32::from_rgb(0xF0, 0x5A, 0x3C), Color32::from_rgb(0xA9, 0xE6, 0xF2));
+    d.curve((1.02, -1.3), (1.1, -0.2), (0.98, 0.52), 0.15, mask);
+    d.curve((0.98, 0.52), (0.84, 0.74), (0.5, 0.62), 0.13, mask);
+    d.blob((0.0, -0.06), (0.9, 1.0), 2.5, cap);
+    d.blob((0.0, 0.14), (0.86, 0.84), 2.6, skin);
+    d.block((0.0, -0.2), (0.92, 0.09), 0.0, DARK);
+    d.blob((0.0, -0.18), (0.74, 0.42), 3.4, mask);
+    d.blob((0.0, -0.18), (0.62, 0.31), 3.2, water);
+    d.eyes(0.28, -0.16, 0.19, water);
+    d.mouth(0.5, 0.26, 0.3, DARK);
+    // Ses yükseldikçe kabarcıklar yukarı kaçar.
+    let rise = d.mood.mouth;
+    for (x, y, size) in [(-1.0, 0.36, 0.12), (-1.16, -0.06, 0.08), (-0.98, -0.4, 0.15)] {
+        let size = size * (0.55 + 0.45 * rise);
+        d.oval((x, y - 0.3 * rise), (size, size), water);
+        d.oval((x - size * 0.3, y - 0.3 * rise - size * 0.3), (size * 0.3, size * 0.3), WHITE);
+    }
+}
+
+/// Megafon: gözleri gövdesinde, ağzı borunun ucunda.
+fn megaphone(d: &Pen, back: Color32) {
+    let (shell, edge) = (Color32::from_rgb(0xE2, 0x45, 0x2B), Color32::from_rgb(0xA8, 0x2A, 0x1C));
+    let steel = Color32::from_rgb(0x4A, 0x40, 0x5C);
+    for i in (1..=3).rev() {
+        let far = i as f32;
+        let w = 0.2 + far * (0.1 + 0.09 * d.mood.mouth);
+        let color = back.lerp_to_gamma(shell, (0.25 + 0.6 * d.mood.mouth) / far.sqrt());
+        let points = (0..=24)
+            .map(|k| (k as f32 / 24.0 - 0.5) * 2.0)
+            .map(|a| d.at(0.74 + w * a.cos(), -0.1 + (0.5 + 0.17 * far) * a.sin()));
+        d.p.add(Shape::line(points.collect(), Stroke::new(0.07 * d.r, color)));
+    }
+    d.block((-0.42, 0.66), (0.13, 0.42), 0.1, steel);
+    d.block((-1.02, -0.1), (0.18, 0.3), 0.1, steel);
+    d.poly(&[(-0.96, -0.42), (0.62, -1.0), (0.62, 0.8), (-0.96, 0.22)], shell);
+    d.poly(&[(-0.96, 0.06), (0.62, 0.42), (0.62, 0.8), (-0.96, 0.22)], edge);
+    d.oval((0.62, -0.1), (0.3, 0.92), edge);
+    d.oval((0.64, -0.1), (0.23, 0.78), DARK);
+    let open = 0.25 + 0.75 * d.mood.mouth;
+    d.oval((0.66, -0.1), (0.13 * open, 0.5 * open), TONGUE);
+    d.eye((-0.42, -0.28), 0.18, shell);
+    d.eye((0.02, -0.32), 0.2, shell);
+}
+
+/// Dağ: sesi, arkasında büyüyen dağlar olarak geri döner.
+fn mountain(d: &Pen, back: Color32) {
+    let (rock, shade) = (Color32::from_rgb(0x3F, 0x6F, 0x86), Color32::from_rgb(0x2D, 0x54, 0x6B));
+    let peak =
+        |w: f32, top: f32| [(-w, 1.0), (-0.16, top + 0.1), (0.0, top), (0.16, top + 0.1), (w, 1.0)];
+    for i in (1..=3).rev() {
+        let far = i as f32 * (0.1 + 0.12 * d.mood.mouth);
+        let color = back.lerp_to_gamma(rock, 0.5 / i as f32);
+        d.poly(&peak(1.2 + far, -1.1 - far), color);
+    }
+    d.poly(&peak(1.2, -1.1), rock);
+    d.poly(&[(0.16, -1.0), (1.2, 1.0), (0.5, 1.0), (0.3, 0.0)], shade);
+    // Kar: tepe ve aşağı sarkan üç diş.
+    d.poly(&[(-0.38, -0.58), (-0.16, -1.0), (0.0, -1.1), (0.16, -1.0), (0.38, -0.58)], WHITE);
+    for (x, long) in [(-0.25, 0.16), (0.0, 0.22), (0.25, 0.16)] {
+        d.poly(&[(x - 0.13, -0.59), (x + 0.13, -0.59), (x, -0.59 + long)], WHITE);
+    }
+    d.eyes(0.27, -0.06, 0.17, rock);
+    d.mouth(0.34, 0.3, 0.42, DARK);
+}
+
+/// Dede: kel baş, yuvarlak gözlük, gür ak sakal.
+fn grandpa(d: &Pen) {
+    let (skin, pink) = (Color32::from_rgb(0xFF, 0xC4, 0x9A), Color32::from_rgb(0xF2, 0x9C, 0x78));
+    let (hair, steel) = (Color32::from_rgb(0xF1, 0xEE, 0xF4), Color32::from_rgb(0xFF, 0xD2, 0x4A));
+    for s in [-1.0, 1.0] {
+        d.oval((s * 0.92, -0.06), (0.17, 0.24), pink);
+        d.oval((s * 0.84, -0.3), (0.2, 0.26), hair);
+    }
+    d.blob((0.0, 0.0), (0.86, 1.0), 2.4, skin);
+    // Alın çizgileri
+    for (y, w) in [(-0.74, 0.26), (-0.62, 0.34)] {
+        d.curve((-w, y), (0.0, y - 0.05), (w, y), 0.035, pink);
+    }
+    let drop = 0.12 * d.mood.mouth;
+    for (x, y, size) in
+        [(-0.62, 0.42, 0.28), (0.62, 0.42, 0.28), (-0.38, 0.76, 0.34), (0.38, 0.76, 0.34)]
+    {
+        d.oval((x, y + drop * 0.5), (size, size), hair);
+    }
+    d.oval((0.0, 0.86 + drop), (0.42, 0.4), hair);
+    let open = d.mood.mouth;
+    if open >= 0.06 {
+        d.oval((0.0, 0.54 + 0.06 * open), (0.2, 0.05 + 0.16 * open), DARK);
+    }
+    for s in [-1.0, 1.0] {
+        d.oval((s * 0.2, 0.4), (0.27, 0.12), hair);
+    }
+    d.oval((0.0, 0.2), (0.17, 0.15), pink);
+    d.eyes(0.36, -0.1, 0.17, skin);
+    for s in [-1.0, 1.0] {
+        let ring = (0..=40).map(|i| i as f32 / 40.0 * TAU);
+        let ring = ring.map(|a| d.at(s * 0.36 + 0.27 * a.cos(), -0.1 + 0.27 * a.sin()));
+        d.p.add(Shape::line(ring.collect(), Stroke::new(0.05 * d.r, steel)));
+        d.curve((s * 0.18, -0.46), (s * 0.36, -0.54), (s * 0.6, -0.42), 0.13, hair);
+    }
+    d.curve((-0.09, -0.12), (0.0, -0.18), (0.09, -0.12), 0.05, steel);
 }
 
 /// Gözlerin, verilen noktaya bakış yönü.
