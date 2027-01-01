@@ -21,10 +21,19 @@ cpal = "0.18.2"
 nnnoiseless = { version = "0.5.2", default-features = false }
 # İki ses iş parçacığı arasında kilitsiz kuyruk.
 rtrb = "0.4.1"
+# Ayar dosyası. EasyPeek ile aynı.
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 
-# Yalnızca ses iş parçacığına öncelik istemek için.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading"] }
+# Saatin yanındaki simge. EasyPeek ile aynı.
+tray-icon = { version = "0.29", default-features = false }
+# Windows çağrıları: `win.rs` ve `update.rs`.
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Storage_FileSystem",
+    "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 # Pencereyi ekran açmadan dener; programa girmez.

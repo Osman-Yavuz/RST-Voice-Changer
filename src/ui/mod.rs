@@ -1,30 +1,34 @@
 //! Pencere. Bir karakter seçme ekranı: üstte seçili ses sahnede, altta bütün sesler.
 #![forbid(unsafe_code)]
 
+mod app;
 mod faces;
+mod settings;
 mod theme;
 
 use crate::audio::devices::{self, Device, Setup};
-use crate::audio::live::{Live, State};
+use crate::audio::live::State;
 use crate::audio::shared::Meters;
+use crate::config::{Config, Tune};
 use crate::dsp::effects::Effect;
 use crate::dsp::engine::Params;
 use crate::dsp::psola::Pitch;
 use crate::presets::{PRESETS, Preset};
+use crate::win::TITLE;
+pub use app::{Start, run};
 use eframe::egui::{
     self, Align, Align2, Button, CentralPanel, Checkbox, Color32, ComboBox, CursorIcon, FontId,
-    Frame, Layout, Rect, RichText, Role, ScrollArea, Sense, Slider, Ui, UiBuilder, ViewportBuilder,
-    WidgetInfo, pos2, vec2,
+    Frame, Layout, Rect, RichText, Role, ScrollArea, Sense, Slider, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2,
 };
 use faces::Mood;
 use std::ops::RangeInclusive;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 use theme::Tone;
 
-const TITLE: &str = "RST Voice Changer";
 /// Bu genişlikten sonra yazılar yüzün yanına geçer.
 const WIDE: f32 = 860.0;
+/// Bu genişlikten sonra ayarlar düğmesinin adı da yazar.
+const NAMED: f32 = 1060.0;
 /// Bu genişliğin altında sesler iki sıraya bölünür.
 const ONE_ROW: f32 = 640.0;
 const SWITCH: egui::Vec2 = vec2(128.0, 46.0);
@@ -33,18 +37,14 @@ const PITCH: RangeInclusive<f32> = -12.0..=12.0;
 const ROBOT: RangeInclusive<f32> = -7.0..=12.0;
 const FORMANT: RangeInclusive<f32> = -5.0..=6.0;
 
-/// Bir sesin sürgüleri, yarım ses. Robotta perde, kendi sabit perdesine göredir.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Tune {
-    pitch: f32,
-    formant: f32,
+/// Hazır sesin kendi sürgüleri.
+fn preset_tune(p: &Preset) -> Tune {
+    let pitch = if let Pitch::Shift(v) = p.pitch { v } else { 0.0 };
+    Tune { pitch, formant: p.formant }
 }
 
-impl Tune {
-    fn of(p: &Preset) -> Tune {
-        let pitch = if let Pitch::Shift(v) = p.pitch { v } else { 0.0 };
-        Tune { pitch, formant: p.formant }
-    }
+fn pitch_range(p: &Preset) -> RangeInclusive<f32> {
+    if let Pitch::Shift(_) = p.pitch { PITCH } else { ROBOT }
 }
 
 /// Pencerenin gösterdiği ve değiştirdiği her şey. Sese yalnızca `App` dokunur.
@@ -57,6 +57,7 @@ pub struct Screen {
     pub devices: Vec<Device>,
     pub state: State,
     pub meters: Meters,
+    pub program: settings::Program,
     /// Ağzı açan seviye, 0..1; hemen çıkar, yavaş iner.
     pub level: f32,
     /// Ekrandaki renk; seçili sesin rengine doğru akar.
@@ -72,13 +73,14 @@ impl Default for Screen {
     fn default() -> Self {
         Screen {
             voice: 0,
-            tunes: PRESETS.each_ref().map(Tune::of),
+            tunes: PRESETS.each_ref().map(preset_tune),
             on: true,
             denoise: true,
             setup: Setup::default(),
             devices: Vec::new(),
             state: State::Starting,
             meters: Meters::default(),
+            program: settings::Program::default(),
             level: 0.0,
             shade: theme::tone(PRESETS[0].id),
             rise: 0.0,
@@ -89,6 +91,51 @@ impl Default for Screen {
 }
 
 impl Screen {
+    /// Dosyadan gelen değerlere güvenilmez: bilinmeyen ses atlanır, sürgüler aralığında kalır.
+    pub fn from_config(c: &Config) -> Screen {
+        let mut screen = Screen {
+            voice: PRESETS.iter().position(|p| p.id == c.voice).unwrap_or(0),
+            on: c.effect,
+            denoise: c.denoise,
+            setup: Setup {
+                microphone: c.microphone.clone(),
+                output: c.output.clone(),
+                monitor: false,
+                muted: c.muted,
+            },
+            ..Screen::default()
+        };
+        for (preset, mine) in PRESETS.iter().zip(&mut screen.tunes) {
+            if let Some(t) = c.tunes.get(preset.id)
+                && t.pitch.is_finite()
+                && t.formant.is_finite()
+            {
+                let range = pitch_range(preset);
+                mine.pitch = t.pitch.clamp(*range.start(), *range.end());
+                mine.formant = t.formant.clamp(*FORMANT.start(), *FORMANT.end());
+            }
+        }
+        screen.shade = screen.goal();
+        screen.program.close_to_tray = c.close_to_tray;
+        screen.program.check_updates = c.check_updates;
+        screen
+    }
+
+    pub fn config(&self) -> Config {
+        let changed = PRESETS.iter().zip(self.tunes).filter(|(p, t)| preset_tune(p) != *t);
+        Config {
+            voice: PRESETS[self.voice].id.into(),
+            effect: self.on,
+            denoise: self.denoise,
+            microphone: self.setup.microphone.clone(),
+            output: self.setup.output.clone(),
+            muted: self.setup.muted,
+            close_to_tray: self.program.close_to_tray,
+            check_updates: self.program.check_updates,
+            tunes: changed.map(|(p, t)| (p.id.to_owned(), t)).collect(),
+        }
+    }
+
     pub fn params(&self) -> Params {
         let (preset, tune) = (&PRESETS[self.voice], self.tunes[self.voice]);
         Params {
@@ -130,9 +177,13 @@ impl Screen {
         self.on && !matches!(self.state, State::Waiting(_) | State::Muted)
     }
 
+    fn goal(&self) -> Tone {
+        if self.live() { theme::tone(PRESETS[self.voice].id) } else { theme::ASLEEP }
+    }
+
     /// Renk ve yüz hedefe akar; yarıda ses değişirse bulunduğu yerden sürer.
     fn settle(&mut self, ui: &Ui) {
-        let goal = if self.live() { theme::tone(PRESETS[self.voice].id) } else { theme::ASLEEP };
+        let goal = self.goal();
         let step = 1.0 - (-14.0 * ui.input(|i| i.stable_dt).min(0.1)).exp();
         let near = |a: Color32, b: Color32| {
             a.to_array().iter().zip(b.to_array()).all(|(a, b)| a.abs_diff(b) < 8)
@@ -170,7 +221,10 @@ impl Screen {
         let stage = page.with_max_y(page.bottom() - roster);
 
         let inner = stage.shrink2(vec2(edge, edge.min(28.0)));
-        let bar = self.part(ui, inner, "bar", |s, ui| s.devices(ui, w));
+        let bar = self.part(ui, inner, "bar", |s, ui| {
+            s.news(ui);
+            s.devices(ui, w);
+        });
         let rest = inner.with_min_y(inner.top() + bar + gap).with_max_y(stage.bottom());
         let (face, about) = if wide {
             let words = (rest.width() * 0.42).clamp(340.0, 560.0);
@@ -213,32 +267,36 @@ impl Screen {
     }
 
     fn devices(&mut self, ui: &mut Ui, w: f32) {
-        let all = &self.devices;
-        let (microphone, output) = (&mut self.setup.microphone, &mut self.setup.output);
-        let switches = |ui: &mut Ui, denoise: &mut bool, monitor: &mut bool| {
-            ui.add(Checkbox::new(denoise, "Gürültüyü azalt"));
-            ui.add(Checkbox::new(monitor, "Kendimi duy"))
-                .on_hover_text("Kulaklık tak; hoparlörde ses çınlar.");
-        };
         if w >= WIDE {
             ui.horizontal(|ui| {
-                let each = ((ui.available_width() - 318.0) / 2.0 - 12.0).min(460.0);
-                choose(ui, "Mikrofon", all, true, microphone, each);
-                choose(ui, "Çıkış", all, false, output, each);
-                switches(ui, &mut self.denoise, &mut self.setup.monitor);
+                let rest = if w >= NAMED { 450.0 } else { 372.0 };
+                let each = ((ui.available_width() - rest) / 2.0 - 12.0).min(460.0);
+                self.choices(ui, each);
+                self.switches(ui, w >= NAMED);
             });
         } else {
             let each = ui.available_width();
-            choose(ui, "Mikrofon", all, true, microphone, each);
-            choose(ui, "Çıkış", all, false, output, each);
-            ui.horizontal(|ui| switches(ui, &mut self.denoise, &mut self.setup.monitor));
+            self.choices(ui, each);
+            ui.horizontal(|ui| self.switches(ui, false));
         }
+    }
+
+    fn choices(&mut self, ui: &mut Ui, each: f32) {
+        choose(ui, "Mikrofon", &self.devices, true, &mut self.setup.microphone, each);
+        choose(ui, "Çıkış", &self.devices, false, &mut self.setup.output, each);
+    }
+
+    fn switches(&mut self, ui: &mut Ui, named: bool) {
+        ui.add(Checkbox::new(&mut self.denoise, "Gürültüyü azalt"));
+        ui.add(Checkbox::new(&mut self.setup.monitor, "Kendimi duy"))
+            .on_hover_text("Kulaklık tak; hoparlörde ses çınlar.");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.gear(ui, named));
     }
 
     /// Sahnedeki büyük yüz. Konuştukça ağzı oynar, gözleri fareyi izler.
     fn star(&mut self, ui: &Ui, room: Rect, wide: bool) {
         let preset = &PRESETS[self.voice];
-        let (start, tune) = (Tune::of(preset), self.tunes[self.voice]);
+        let (start, tune) = (preset_tune(preset), self.tunes[self.voice]);
         let (pitch, formant) = (tune.pitch - start.pitch, tune.formant - start.formant);
         // İri ses iri baş, ince perde uzun yüz demektir.
         let size = 1.0 - formant * 0.022;
@@ -348,7 +406,7 @@ impl Screen {
 
     /// Yalnızca sürgülere dokunulduysa görünür.
     fn reset(&mut self, ui: &mut Ui) {
-        let start = Tune::of(&PRESETS[self.voice]);
+        let start = preset_tune(&PRESETS[self.voice]);
         let changed = self.tunes[self.voice] != start;
         if changed
             && ui.add(Button::new("İlk hâline döndür").min_size(vec2(0.0, SWITCH.y))).clicked()
@@ -376,10 +434,7 @@ impl Screen {
     fn sliders(&mut self, ui: &mut Ui, wide: bool, low: bool) {
         let tone = self.shade;
         let tune = &mut self.tunes[self.voice];
-        let pitch = match PRESETS[self.voice].pitch {
-            Pitch::Shift(_) => PITCH,
-            Pitch::Fixed(_) => ROBOT,
-        };
+        let pitch = pitch_range(&PRESETS[self.voice]);
         // Dar ya da alçak pencerede yan yana durup yüze yer açarlar.
         let (gap, full) = (24.0, ui.available_width());
         let side = full > 340.0 && (if wide { low } else { full > 440.0 });
@@ -554,62 +609,6 @@ fn choose(
     });
 }
 
-/// Ses ile pencereyi bağlar.
-struct App {
-    screen: Screen,
-    live: Live,
-    sent: (Setup, Params),
-    devices: Arc<Mutex<Vec<Device>>>,
-}
-
-impl App {
-    fn new(ctx: &egui::Context) -> Self {
-        theme::apply(ctx);
-        let screen = Screen::default();
-        let sent = (screen.setup.clone(), screen.params());
-        let devices = Arc::new(Mutex::new(Vec::new()));
-        let (to, ctx) = (Arc::downgrade(&devices), ctx.clone());
-        // Aygıt listesi sürücüyü bekletebilir; pencere beklemez.
-        std::thread::spawn(move || {
-            while let Some(to) = to.upgrade() {
-                if let Ok(Ok(new)) = std::panic::catch_unwind(devices::list) {
-                    let mut old = to.lock().unwrap_or_else(PoisonError::into_inner);
-                    if *old != new {
-                        *old = new;
-                        ctx.request_repaint();
-                    }
-                }
-                drop(to);
-                std::thread::sleep(Duration::from_secs(2));
-            }
-        });
-        App { live: Live::start(sent.0.clone(), sent.1), screen, sent, devices }
-    }
-}
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let seconds = ui.input(|i| i.stable_dt).min(0.1);
-        self.screen.state = self.live.state();
-        self.screen.hear(self.live.meters(), seconds);
-        self.screen
-            .devices
-            .clone_from(&self.devices.lock().unwrap_or_else(PoisonError::into_inner));
-        page(ui, &mut self.screen);
-        let now = (self.screen.setup.clone(), self.screen.params());
-        if now.1 != self.sent.1 {
-            self.live.set_params(now.1);
-        }
-        if now.0 != self.sent.0 {
-            self.live.set_setup(now.0.clone());
-        }
-        self.sent = now;
-        // Ağız saniyede 30 kez yenilenir; uyuyan ya da küçültülmüş pencere boşuna çalışmaz.
-        let busy = self.screen.live() && !ui.input(|i| i.viewport().minimized == Some(true));
-        ui.ctx().request_repaint_after(Duration::from_millis(if busy { 33 } else { 300 }));
-    }
-}
-
 pub fn page(ui: &mut Ui, screen: &mut Screen) {
     screen.settle(ui);
     CentralPanel::default().frame(Frame::NONE.fill(screen.shade.back)).show(ui, |ui| {
@@ -619,16 +618,8 @@ pub fn page(ui: &mut Ui, screen: &mut Screen) {
             ui.spacing_mut().item_spacing.y = 10.0;
             screen.show(ui, view);
         });
+        screen.settings(ui, view);
     });
-}
-
-pub fn run() -> eframe::Result {
-    let viewport = ViewportBuilder::default()
-        .with_title(TITLE)
-        .with_inner_size([1180.0, 760.0])
-        .with_min_inner_size([380.0, 420.0]);
-    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
-    eframe::run_native(TITLE, options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))))
 }
 
 /// Pencereyi ses ve ekran açmadan çizmek için.
@@ -667,11 +658,11 @@ mod tests {
         h.get_by_role_and_label(egui::accesskit::Role::RadioButton, name).rect()
     }
 
-    fn window(screen: Screen) -> Harness<'static, Screen> {
+    pub(super) fn window(screen: Screen) -> Harness<'static, Screen> {
         window_of(vec2(1180.0, 760.0), screen)
     }
 
-    fn window_of(size: egui::Vec2, screen: Screen) -> Harness<'static, Screen> {
+    pub(super) fn window_of(size: egui::Vec2, screen: Screen) -> Harness<'static, Screen> {
         let mut ready = false;
         let mut h = Harness::builder().with_size(size).build_ui_state(
             move |ui, s: &mut Screen| {
@@ -687,7 +678,7 @@ mod tests {
         h
     }
 
-    fn click(h: &mut Harness<'static, Screen>, label: &str) {
+    pub(super) fn click(h: &mut Harness<'static, Screen>, label: &str) {
         h.get_by_label(label).click();
         h.run_steps(20);
     }
@@ -757,6 +748,7 @@ mod tests {
                     "İlk hâline döndür",
                     "Gürültüyü azalt",
                     "Kendimi duy",
+                    "Ayarlar",
                 ] {
                     seen.push((name.into(), h.get_by_label(name).rect()));
                 }
@@ -809,6 +801,38 @@ mod tests {
             let screen = Screen { voice, ..Default::default() };
             assert_eq!(screen.params(), Params::from_preset(preset, true));
         }
+    }
+
+    #[test]
+    fn a_restart_finds_everything_as_it_was() {
+        let mut s = Screen { voice: 3, on: false, denoise: false, ..Default::default() };
+        s.tunes[3].pitch = -6.0;
+        s.setup = Setup {
+            microphone: Some("m".into()),
+            output: Some("c".into()),
+            monitor: true,
+            muted: true,
+        };
+        s.program.close_to_tray = true;
+        let again = Screen::from_config(&s.config());
+        assert_eq!(again.config(), s.config());
+        // Hoparlörde çınlamasın diye "Kendimi duy" yeniden açılmaz.
+        assert_eq!(again.setup, Setup { monitor: false, ..s.setup.clone() });
+        assert_eq!(again.params(), s.params());
+        assert_eq!(s.config().tunes.len(), 1);
+    }
+
+    #[test]
+    fn a_hand_edited_file_cannot_push_the_sound_out_of_range() {
+        let mut c = Config { voice: "yok".into(), ..Default::default() };
+        c.tunes.insert("dev".into(), Tune { pitch: -900.0, formant: 900.0 });
+        c.tunes.insert("ince".into(), Tune { pitch: f32::NAN, formant: 0.0 });
+        c.tunes.insert("robot".into(), Tune { pitch: -12.0, formant: 0.0 });
+        let s = Screen::from_config(&c);
+        assert_eq!(s.voice, 0);
+        assert_eq!(s.tunes[3], Tune { pitch: -12.0, formant: 6.0 });
+        assert_eq!(s.tunes[2], preset_tune(&PRESETS[2]));
+        assert_eq!(s.tunes[5].pitch, *ROBOT.start());
     }
 
     #[test]

@@ -13,8 +13,10 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Bozuk örnek, yüksek ses, sessizlik ve ses değiştirirken çıt sesi testleri | `src/dsp/engine.rs` |
 | 8-192 kHz arası mikrofon hızı, iki aygıtın saat farkı (3 saatlik benzetim) | `src/audio/resample.rs`, `bridge.rs` |
 | Ses yolunda bellek ayrılmaz | `tests/ayirma.rs` |
-| `unsafe` tek dosyada, tek Windows çağrısında | `src/win.rs` |
-| Ses diske yazılmaz, ağ kodu yoktur | `src/` içinde dosya yazan ya da bağlanan kod yok |
+| `unsafe` iki dosyada, yalnızca Windows çağrılarında | `src/win.rs`, `src/update.rs` |
+| Ses diske yazılmaz. Tek ağ bağlantısı GitHub'a son sürüm sorusudur, kapatılabilir | `src/update.rs`; dosyaya yalnızca `src/config.rs` yazar |
+| Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur, 500 rastgele bozulmuş dosya programı düşürmez | `src/config.rs` |
+| Ayarlar, saatin yanındaki simge, tek kopya, Windows ile başlama, yeni sürüm bildirimi, Hakkında | `src/ui/settings.rs`, `src/ui/app.rs`, `src/win.rs` |
 | Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
 | Yeniden boyutlanan pencere, klavye odağı, kontrast | `src/ui/`, testleri |
 
@@ -24,16 +26,14 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | --- | --- |
 | Mikrofonun giriş seviyesi ve kırpılma uyarısı. Ölçülüyor, pencerede gösterilmiyor. | 3. adım |
 | Genel kısayollar, çakışma uyarısı | 3. adım |
-| Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur | 3. adım |
-| İngilizce, ilk açılış yardımı, Hakkında ve lisanslar | 3. adım |
-| Ayar dosyası okuyucusuna bozuk girdi testi (fuzzing) | Dosya eklenince |
+| İngilizce, ilk açılış yardımı, üçüncü taraf lisans metinleri | 3. adım |
 | Gecikmenin p50, p95 ve en yüksek değeri; bugün yalnızca son değer var | Kabloyla ölçümde |
 | Kurulum, kaldırma, güncelleme, yayın hattı, SBOM ve köken belgesi | 4. adım |
 | GitHub'ın iş akışı kilit dosyası; GitHub bunu SHA sabitlemeden güçlü sayıyor | 4. adım |
 
 ## Gerçek aygıtta denenmedi
 
-Susturma, VB-CABLE yolu, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
+Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, VB-CABLE yolu, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
 
 ## Rapordan ayrıldığımız yerler
 

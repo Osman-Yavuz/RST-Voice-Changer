@@ -82,7 +82,24 @@ Görünüşün kuralları:
 - Sürgüler sayıyı sözle yazar ("9 kalın", "5 iri").
 - Renk sesten geldiği için ayrı koyu ve açık görünüm yoktur. Yazıların her renkte okunurluğu (4,5:1)
   ve kutu çizgilerinin seçilmesi (3:1) testle denetlenir.
-- Kod: `src/ui/` (`mod.rs` pencere, `faces.rs` karakterler, `theme.rs` renkler).
+- Başlık çubuğu pencerenin rengini alır (Windows 11). Simge, seçili sesin renginde bir yüzdür; ses
+  gitmiyorken uyur.
+- Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `faces.rs` karakterler, `theme.rs`
+  renkler, `app.rs` ses, simge ve dosyayla bağ).
+
+Ayarlar dört bölümdür:
+
+- **Program:** pencereyi kapatınca saatin yanında çalışmaya devam etme ve Windows ile başlama. İkisi
+  de kapalı gelir, çünkü ikisinde de mikrofon pencere görünmeden açık kalır. Başlangıç kutusu
+  Windows'taki gerçek durumu gösterir; Görev Yöneticisi'nde kapatılmışsa işaretsizdir.
+- **Güncelleme:** açılışta GitHub'a sorma (açık gelir) ve "Şimdi bak".
+- **Windows:** mikrofon izni ve ses aygıtları sayfalarını açar, bunları değiştirmez. Bilgisayarda
+  ne tutulduğunu yazar.
+- **Hakkında:** sürüm, kaynak kodu, sorun bildirme, VB-CABLE'ın sahibi ve sitesi.
+
+Ayarlar bir saniye içinde kendiliğinden `%APPDATA%\RST-Voice-Changer` klasörüne yazılır. Programın
+yanında ayar dosyası varsa o kullanılır. Susturma kapanıp açılınca da sürer. Yönetici olarak
+açılırsa hiçbir ayar yazılmaz.
 
 - İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç.
 - "Sustur" mikrofonu ve çıkışı gerçekten kapatır. Pencere "Mikrofon kapalı" sözünü ancak aygıtlar bırakıldıktan sonra yazar. "Sesi aç" denene kadar hiçbir şey mikrofonu yeniden açmaz.
@@ -97,9 +114,9 @@ Görünüşün kuralları:
 | Karar | Kullanıcı nasıl kontrol eder |
 | --- | --- |
 | Ses diske yazılmaz, hiçbir yere gönderilmez. Kayıt özelliği yoktur. | Kod ve ağ ölçümü |
-| Tek ağ bağlantısı: açılışta GitHub'a son sürüm sorusu. Kapatılabilir. | Tek dosya, `src/update.rs` |
+| Tek ağ bağlantısı: GitHub'a son sürüm sorusu, açılışta ve "Şimdi bak" denince. Açılıştaki kapatılabilir. | Tek dosya, `src/update.rs` |
 | Programımız yönetici yetkisi istemez; hizmeti ve zamanlanmış görevi yoktur. Kurulan tek sürücü VB-CABLE'dır, kurulumda sorulur. | Manifest ve kurulum testi |
-| Mikrofon yalnızca program açıkken ve susturulmamışken kullanılır. Simgede ve pencerede görünür. | Windows'un mikrofon göstergesi |
+| Mikrofon yalnızca program açıkken ve susturulmamışken kullanılır. Saatin yanındaki simgede ve pencerede görünür, ikisinden de susturulur. | Windows'un mikrofon göstergesi |
 | DLL yalnızca System32'den yüklenir. | EasyPeek'teki sahte DLL testi |
 | Ayar dosyası sınırlı boyutta okunur, bağlantı izlenmeden yazılır. | Testler |
 | Ses işleme yalnızca Rust; C/C++ ses kütüphanesi yok. | `Cargo.lock` |
@@ -134,9 +151,9 @@ Mikrofon → gürültü azaltma → perde ve karakter → efekt → sınırlayı
 | `src/dsp/` | Ses işleme. İşletim sistemini bilmez, dosyayla test edilir. |
 | `src/audio.rs` | Aygıtlar ve ses akışı |
 | `src/presets.rs` | Hazır sesler, yalnızca sayılar |
-| `src/config.rs`, `src/update.rs`, `src/win.rs`, `src/ui.rs` | EasyPeek'teki görevler |
+| `src/config.rs`, `src/update.rs`, `src/win.rs`, `src/icon.rs`, `src/ui/` | EasyPeek'teki görevler |
 
-- Kütüphaneler: `cpal` (ses aygıtı), `rtrb` (iş parçacıkları arası ses), `nnnoiseless` (gürültü), `eframe` (arayüz). `nnnoiseless` küçük bir hazır sinir ağı içerir; yalnızca gürültüyü azaltır, sesi kimseye benzetmez.
+- Kütüphaneler: `cpal` (ses aygıtı), `rtrb` (iş parçacıkları arası ses), `nnnoiseless` (gürültü), `eframe` (arayüz), `tray-icon` (saatin yanındaki simge), `serde` ve `toml` (ayar dosyası). `nnnoiseless` küçük bir hazır sinir ağı içerir; yalnızca gürültüyü azaltır, sesi kimseye benzetmez.
 - Perde kaydırma kendi kodumuzdur (TD-PSOLA). Perde ve formant ayrı ayarlanır.
 - Ses iş parçacığında bellek ayırma, kilit, dosya ve kayıt yoktur. Bunu bir test denetler.
 - Son adımdaki sınırlayıcı ani yüksek sesi keser.
