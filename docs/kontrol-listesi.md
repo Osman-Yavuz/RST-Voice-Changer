@@ -26,7 +26,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Üçüncü taraf lisans metinleri; eksik kütüphane testte yakalanır | `THIRD-PARTY-LICENSES.md`, `tests/lisanslar.rs` |
 | Dosyanın simgesi ve sürüm bilgisi | `build.rs` |
 | Programın yanına konan sahte DLL yüklenmez | `build.rs`, `tests/dll.rs` |
-| Kurulum, güncelleme ve kaldırma; gerçek kurulumla denendi, VB-CABLE adımı hariç | `installer/`, `tests/kurulum.rs` |
+| Kurulum, güncelleme ve kaldırma; gerçek kurulumla denendi | `installer/`, `tests/kurulum.rs` |
 | Genel kısayollar; başka programda olan kısayol yazılır, bırakılınca geri verilir | `src/hotkey.rs`, `src/win.rs` |
 | Ayarlar, saatin yanındaki simge, tek kopya, Windows ile başlama, yeni sürüm bildirimi, Hakkında | `src/ui/settings.rs`, `src/ui/app.rs`, `src/win.rs` |
 | Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
@@ -38,12 +38,15 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | --- | --- |
 | Gecikmenin kabloyla ölçülmüş p50, p95 ve en yüksek değeri | Kabloyla ölçümde |
 | Yayın hattı, SBOM ve köken belgesi yazıldı, GitHub'da hiç çalışmadı | İlk sürüm etiketinde |
-| VB-CABLE'ın bizim kurulumdan kurulup kaldırılması denenmedi | Boş bir bilgisayarda |
 | VB-CABLE'ı pakete koymak için yazarın yazılı onayı | İlk sürümden önce |
+
+## VB-CABLE denemesi
+
+1 Ocak 2027'de GitHub'ın boş Windows Server 2025 makinesinde, kurulum penceresinin düğmelerine basılarak denendi. VB-CABLE bizim kurulumdan kuruldu, program kabloyu tanıdı, ikisi de kaldırıldı. Kalıcı bir test değildir; kurulumun kablo adımı değişirse elle yinelenmeli. O makinede OpenGL 2 olmadığı için programın penceresi açılmadı, yalnızca uyarısı görüldü. Kablodan ses geçirilmedi.
 
 ## Gerçek aygıtta denenmedi
 
-Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, VB-CABLE yolu, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
+Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, sesin VB-CABLE'dan geçmesi, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
 
 ## Rapordan ayrıldığımız yerler
 
