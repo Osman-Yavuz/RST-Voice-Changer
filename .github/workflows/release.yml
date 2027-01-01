@@ -1,0 +1,63 @@
+name: Yayın
+on:
+  push: { tags: ["v*"] }
+permissions:
+  contents: read
+jobs:
+  # Derleme ve testler yazma yetkisi olmadan çalışır.
+  derle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Etiket ile sürüm aynı mı
+        shell: bash
+        run: test "v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')" = "$GITHUB_REF_NAME"
+      - run: cargo test --locked
+      # RUSTFLAGS değişkeni .cargo/config.toml'u geçersiz kılardı; --config ona ekler.
+      - shell: bash
+        run: |
+          cargo build --release --locked \
+            --config "build.rustflags=['--remap-path-prefix=${GITHUB_WORKSPACE//\\//}=.','--remap-path-prefix=$GITHUB_WORKSPACE=.','--remap-path-prefix=$USERPROFILE=~']"
+      # VB-CABLE'ın özeti ya da imzası beklenenden farklıysa burada durur.
+      - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version $env:GITHUB_REF_NAME.Substring(1)
+      # Güncelleme denemesi için aynı programın eski sürüm numaralı kurulumu.
+      - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version 0.0.9 -Out target/eski -Kablosuz
+      - run: cargo test --locked --test kurulum -- --ignored --nocapture
+        env:
+          RST_KURULUM: target\kurulum\RST-Voice-Changer-Kurulum-x64.exe
+          RST_ESKI_KURULUM: target\eski\RST-Voice-Changer-Kurulum-x64.exe
+      - name: Paketle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir paket tasinabilir
+          cp target/release/RST-Voice-Changer.exe LICENSE THIRD-PARTY-LICENSES.md README.md tasinabilir
+          (cd tasinabilir && 7z a -tzip ../paket/RST-Voice-Changer-windows-x64.zip . > /dev/null)
+          cp target/kurulum/RST-Voice-Changer-Kurulum-x64.exe paket
+          gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > paket/RST-Voice-Changer.spdx.json
+          (cd tasinabilir && sha256sum RST-Voice-Changer.exe) > SHA256SUMS.txt
+          (cd paket && sha256sum *) >> SHA256SUMS.txt
+          mv SHA256SUMS.txt paket
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: yayin, path: paket, if-no-files-found: error }
+  # Yalnızca hazır dosyaları imzalar ve taslak açar; depodaki kodu çalıştırmaz.
+  yayinla:
+    needs: derle
+    runs-on: ubuntu-latest
+    environment: yayin
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: yayin, path: paket }
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with: { subject-checksums: paket/SHA256SUMS.txt }
+      # Taslak olarak açılır: dosyalar denenmeden herkese sunulmaz.
+      - run: gh release create "$GITHUB_REF_NAME" paket/* --verify-tag --generate-notes --draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -45,6 +45,8 @@ B tamamen kapanmıyor: ses motoru çıkıştan bağımsız yazılır. İleride d
 
 Kullanıcı tek dosya indirir, başka program aramaz. VB-Audio'nun [koşulları](https://vb-audio.com/Services/licensing.htm) temel VB-CABLE paketinin değiştirilmeden başka programların kurulumuna konmasına izin veriyor. Şartı, kullanıcının bunun VB-Audio'nun bağış usulü programı olduğunu görmesi ve destek olabilmesi.
 
+**Açık nokta:** paketin içindeki `readme.txt` bunun tersini söylüyor: başka bir programın kurulumuna koymak için yazarın onayı gerekir. İlk sürümden önce VB-Audio'dan yazılı onay alınmalı. Onay gelmezse `installer/derle.ps1 -Kablosuz` kabloyu pakete koymaz.
+
 - Kurulumda ayrı ve görünür bir adımdır: "VB-CABLE, VB-Audio'nun ücretsiz sanal ses kablosu. Kaynak kodu kapalıdır." Yanında üreticinin sitesi ve bağış bağlantısı durur. Aynı bilgi programın "Hakkında" bölümünde ve README'de de vardır.
 - Kablo zaten kuruluysa adım atlanır. Kullanıcı kutuyu kaldırıp kablosuz da kurabilir; program o zaman kablonun eksik olduğunu söyler ve kurulumu yeniden açmasını ister.
 - Yönetici izni yalnızca bu adımda, VB-Audio'nun kendi kurulumu için istenir.
@@ -123,7 +125,7 @@ açılırsa hiçbir ayar yazılmaz.
 | Tek ağ bağlantısı: GitHub'a son sürüm sorusu, açılışta ve "Şimdi bak" denince. Açılıştaki kapatılabilir. | Tek dosya, `src/update.rs` |
 | Programımız yönetici yetkisi istemez; hizmeti ve zamanlanmış görevi yoktur. Kurulan tek sürücü VB-CABLE'dır, kurulumda sorulur. | Manifest ve kurulum testi |
 | Mikrofon yalnızca program açıkken ve susturulmamışken kullanılır. Saatin yanındaki simgede ve pencerede görünür, ikisinden de susturulur. | Windows'un mikrofon göstergesi |
-| DLL yalnızca System32'den yüklenir. | EasyPeek'teki sahte DLL testi |
+| DLL yalnızca System32'den yüklenir. | `tests/dll.rs` |
 | Ayar dosyası sınırlı boyutta okunur, bağlantı izlenmeden yazılır. | Testler |
 | Ses işleme yalnızca Rust; C/C++ ses kütüphanesi yok. | `Cargo.lock` |
 | Yeni kütüphane ancak gerekçesiyle eklenir; açık, lisans ve kaynak her itişte denetlenir. | `deny.toml` |

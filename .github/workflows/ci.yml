@@ -14,6 +14,20 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+  # Kurulum programını boş bir makinede gerçekten kurar, günceller ve kaldırır.
+  kurulum:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: cargo build --release --locked
+      - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+      # Güncelleme denemesi için aynı programın eski sürüm numaralı kurulumu.
+      - run: ./installer/derle.ps1 -Exe target/release/RST-Voice-Changer.exe -Version 0.0.9 -Out target/eski -Kablosuz
+      - run: cargo test --locked --test kurulum -- --ignored --nocapture
+        env:
+          RST_KURULUM: target\kurulum\RST-Voice-Changer-Kurulum-x64.exe
+          RST_ESKI_KURULUM: target\eski\RST-Voice-Changer-Kurulum-x64.exe
   bagimliliklar:
     runs-on: ubuntu-latest
     steps:

@@ -21,6 +21,8 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Türkçe ve İngilizce arayüz | `src/lang.rs` |
 | Üçüncü taraf lisans metinleri; eksik kütüphane testte yakalanır | `THIRD-PARTY-LICENSES.md`, `tests/lisanslar.rs` |
 | Dosyanın simgesi ve sürüm bilgisi | `build.rs` |
+| Programın yanına konan sahte DLL yüklenmez | `build.rs`, `tests/dll.rs` |
+| Kurulum, güncelleme ve kaldırma; gerçek kurulumla denendi, VB-CABLE adımı hariç | `installer/`, `tests/kurulum.rs` |
 | Genel kısayollar; başka programda olan kısayol yazılır, bırakılınca geri verilir | `src/hotkey.rs`, `src/win.rs` |
 | Ayarlar, saatin yanındaki simge, tek kopya, Windows ile başlama, yeni sürüm bildirimi, Hakkında | `src/ui/settings.rs`, `src/ui/app.rs`, `src/win.rs` |
 | Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
@@ -31,7 +33,9 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Eksik | Ne zaman |
 | --- | --- |
 | Gecikmenin p50, p95 ve en yüksek değeri; bugün yalnızca son değer var | Kabloyla ölçümde |
-| Kurulum, kaldırma, güncelleme, yayın hattı, SBOM ve köken belgesi | 4. adım |
+| Yayın hattı, SBOM ve köken belgesi yazıldı, GitHub'da hiç çalışmadı | İlk sürüm etiketinde |
+| VB-CABLE'ın bizim kurulumdan kurulup kaldırılması denenmedi | Boş bir bilgisayarda |
+| VB-CABLE'ı pakete koymak için yazarın yazılı onayı | İlk sürümden önce |
 | GitHub'ın iş akışı kilit dosyası; GitHub bunu SHA sabitlemeden güçlü sayıyor | 4. adım |
 
 ## Gerçek aygıtta denenmedi
@@ -49,6 +53,6 @@ Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 
 
 ## Kaynağından doğrulananlar
 
-- VB-CABLE'ın temel paketi kurulumumuza konabilir, sessiz kurulabilir. `www.vb-cable.com` ve bağış usulü olduğu yazılmalıdır. Şirket ve kurumlara dağıtan, lisans satın almalıdır. A+B ve C+D pakete konamaz ([koşullar](https://vb-audio.com/Services/licensing.htm)).
+- VB-CABLE'ın koşulları çelişiyor. Üreticinin sitesi temel paketin kurulumumuza konabileceğini, sessiz kurulabileceğini söylüyor. Paketin içindeki `readme.txt` (46. paket) başka bir programın kurulumuna koymak için yazarın onayını istiyor. `www.vb-cable.com` ve bağış usulü olduğu yazılmalıdır. Şirket ve kurumlara dağıtan, lisans satın almalıdır. A+B ve C+D pakete konamaz ([koşullar](https://vb-audio.com/Services/licensing.htm)).
 - Windows 10 1607'den beri yeni çekirdek sürücülerini Microsoft'un imzalaması gerekir ([kural](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-)).
 - BlackHole'un kaynağı GPL-3.0'dır, ama hazır kurulum dosyası, adı ve logosu için bütün haklar saklıdır ([lisans](https://github.com/ExistentialAudio/BlackHole/blob/master/LICENSE)). macOS sürümünde izinsiz pakete konamaz.

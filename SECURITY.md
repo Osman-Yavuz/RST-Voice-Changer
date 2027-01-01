@@ -6,6 +6,26 @@ RST-Voice-Changer henüz hiçbir sürüm yayınlamadı. Programı bu adla indirm
 
 Sürümler yalnızca bu deponun [Releases](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases) sayfasında yayınlanacak.
 
+## İndirdiğin dosyayı doğrulama
+
+İlk sürümlerde kod imzası olmayacak; Windows "bilinmeyen yayıncı" diyebilir. Dosyanın bu depodaki koddan üretildiğini şöyle denetlersin:
+
+```powershell
+gh attestation verify RST-Voice-Changer-Kurulum-x64.exe -R Osman-Yavuz/RST-Voice-Changer
+```
+
+Doğrulama geçmezse dosyayı çalıştırma, sil ve bildir. Antivirüsünü kapatma.
+
+## Programın yapabildikleri
+
+- Seçtiğin mikrofonu dinler, sesi bilgisayarında değiştirir ve seçtiğin çıkışa verir. Sesi kaydetmez, hiçbir yere göndermez. Susturunca mikrofonu bırakır.
+- Yalnızca senin belirlediğin iki kısayolu Windows'a kaydettirir; öteki tuşları görmez.
+- Ayarlarını `%APPDATA%\RST-Voice-Changer` klasörüne yazar (programın yanında `rst-voice-changer.toml` varsa oraya). İstersen Windows başlangıcına kendini ekler.
+- Açılışta GitHub'a son sürümü sorar; ayarlardan kapatılır. Güncellemeyi kendisi indirmez.
+- Yönetici yetkisi istemez. Yönetici iznini yalnızca kurulumdaki VB-CABLE adımı, VB-Audio'nun kendi kurulumu için ister.
+
+Kurulum dosyasındaki VB-CABLE paketi üreticisinin sitesinden alınır, SHA-256 özeti ve imzası denetlenir ([betik](installer/derle.ps1)). Kaynak kodu kapalı olduğu için içini biz denetleyemeyiz.
+
 ## Açık bildirme
 
 Güvenlik açığını herkese açık issue olarak yazma. [Buradan özel olarak bildir](https://github.com/Osman-Yavuz/RST-Voice-Changer/security/advisories/new).
