@@ -483,7 +483,12 @@ impl Screen {
 
     /// Program kapanınca karşıda bunu fark edecek biri var mı?
     fn leaving_matters(&self) -> bool {
-        let open = matches!(self.state, State::Running { .. } | State::Muted);
+        let open = match self.state {
+            State::Running { .. } => true,
+            // Susturulmuşken aygıt aranmaz; kablo hiç kurulu olmayabilir.
+            State::Muted => devices::cable(&self.devices).is_some(),
+            _ => false,
+        };
         self.program.warn_close && self.to_cable() && open
     }
 

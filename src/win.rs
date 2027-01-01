@@ -11,6 +11,7 @@ use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT};
 use windows_sys::Win32::Security::*;
+use windows_sys::Win32::System::LibraryLoader::*;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -35,6 +36,13 @@ pub fn raise_audio_priority() -> bool {
     // GÜVENLİK: ad sıfırla biten sabit bir metindir, `task` çağrı boyunca geçerlidir.
     let handle = unsafe { AvSetMmThreadCharacteristicsW(windows_sys::w!("Pro Audio"), &mut task) };
     !handle.is_null()
+}
+
+/// Programın klasörü ve çalışma klasörü DLL aramasından çıkar: program "İndirilenler" gibi
+/// herkesin yazabildiği bir yerden açılabilir.
+pub fn harden_dll_search() -> bool {
+    // GÜVENLİK: yalnızca sabit bir bayrak alır.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) != 0 }
 }
 
 /// Kullanıcı "Yönetici olarak çalıştır" dedi mi? O durumda ayar yazılmaz: normal yetkiyle

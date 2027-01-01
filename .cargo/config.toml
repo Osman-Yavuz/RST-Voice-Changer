@@ -1,0 +1,3 @@
+# C çalışma zamanını .exe'nin içine koy: VC++ paketi kurulu olmayan bilgisayarda da açılsın.
+[build]
+rustflags = ["-C", "target-feature=+crt-static"]

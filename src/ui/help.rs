@@ -309,6 +309,10 @@ mod tests {
         assert!(!s.leaving_matters());
         s.state = running();
         assert!(s.leaving_matters());
+        s.state = State::Muted;
+        assert!(!s.leaving_matters(), "kablo kurulu değil");
+        s.devices.push(device("CABLE Input (VB-Audio Virtual Cable)", false, true));
+        assert!(s.leaving_matters());
         // Ses yalnızca hoparlörden çıkıyorsa karşıda kimse yoktur.
         s.devices.push(device("Hoparlör", false, false));
         s.setup.output = Some("Hoparlör".into());

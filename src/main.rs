@@ -7,6 +7,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    if !win::harden_dll_search() {
+        return ExitCode::FAILURE;
+    }
     if !win::claim_single_instance() {
         win::ask_running_copy_to_show();
         return ExitCode::SUCCESS;
