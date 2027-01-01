@@ -23,7 +23,7 @@ const MAX_HALF: f64 = 880.0;
 const HISTORY: usize = 8;
 
 /// Zamanlar, `start` ile başlayan örnek sayacıdır; giriş ve çıkış aynı sayacı kullanır.
-pub struct Psola {
+pub(crate) struct Psola {
     tracker: PitchTracker,
     /// En yenisi sonda.
     estimates: [Estimate; HISTORY],
@@ -171,7 +171,8 @@ mod tests {
 
     #[test]
     fn pitch_moves_by_the_requested_amount() {
-        for f0 in [110.0, 220.0] {
+        // 600 Hz: bağıran ya da gülen biri.
+        for f0 in [110.0, 220.0, 600.0] {
             let x = voice(f0, 1000.0, 1.0);
             for st in [-9.0, -4.0, 5.0, 11.0] {
                 let found = f0_of(&run(Pitch::Shift(st), 0.0, &x)).expect("perde kayboldu");

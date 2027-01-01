@@ -65,13 +65,13 @@ pub fn similarity(a: &[f32], b: &[f32]) -> f32 {
     dot / (rms(a) * rms(b) * a.len() as f32 + 1e-12)
 }
 
-/// Dilimin ortasındaki perde, 50-1000 Hz. Perde yoksa `None`.
+/// Dilimin ortasındaki perde, 50-2000 Hz. Perde yoksa `None`.
 pub fn f0_of(x: &[f32]) -> Option<f32> {
     const WINDOW: usize = 3840;
     const MAX: usize = 960;
     let x = &x[(x.len() - WINDOW - MAX) / 2..][..WINDOW + MAX];
     let r: Vec<f32> = (0..MAX).map(|lag| similarity(&x[..WINDOW], &x[lag..][..WINDOW])).collect();
-    let peaks = || (48..MAX - 1).filter(|&i| r[i] > r[i - 1] && r[i] >= r[i + 1]);
+    let peaks = || (24..MAX - 1).filter(|&i| r[i] > r[i - 1] && r[i] >= r[i + 1]);
     let best = peaks().map(|i| r[i]).fold(0.0, f32::max);
     if best < 0.5 {
         return None;

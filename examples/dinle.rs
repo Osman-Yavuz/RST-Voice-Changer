@@ -16,6 +16,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Motorun gecikmesi kaydın sonunu kesmesin; yankının sönmesine de yer kalsın.
     voice.resize((voice.len() + SAMPLE_RATE as usize).next_multiple_of(BLOCK), 0.0);
     std::fs::create_dir_all(OUT)?;
+    if std::fs::canonicalize(&path)?.starts_with(std::fs::canonicalize(OUT)?) {
+        return Err(format!("Kayıt {OUT} klasöründe olmasın, üstüne yazılır").into());
+    }
 
     for preset in &PRESETS {
         let mut out = vec![];

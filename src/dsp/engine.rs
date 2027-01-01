@@ -200,6 +200,48 @@ mod tests {
     }
 
     #[test]
+    fn loud_sound_stays_under_the_ceiling() {
+        let shout: Vec<f32> =
+            voice(150.0, 900.0, 1.0).iter().map(|v| (v * 8.0).clamp(-1.0, 1.0)).collect();
+        for p in &PRESETS {
+            let y = run(Params::from_preset(p, false), &shout);
+            let loudest = y.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(loudest <= CEILING + 1e-6, "{}: {loudest}", p.id);
+        }
+    }
+
+    #[test]
+    fn a_preset_sets_everything() {
+        for p in &PRESETS {
+            for denoise in [false, true] {
+                let Params { enabled, denoise: d, pitch, formant, effect } =
+                    Params::from_preset(p, denoise);
+                assert!(enabled, "{}", p.id);
+                assert_eq!((d, pitch, formant, effect), (denoise, p.pitch, p.formant, p.effect));
+            }
+        }
+    }
+
+    #[test]
+    fn switching_noise_reduction_does_not_click() {
+        // Uğultu yavaş değişir: ani geçiş, kendi adımlarının yanında açıkça görünür.
+        let (mut a, mut b) = (0.0, 0.0);
+        let hum: Vec<f32> = noise(4.0)
+            .iter()
+            .map(|x| {
+                a += 0.01 * (x - a);
+                b += 0.01 * (a - b);
+                b * 10.0
+            })
+            .collect();
+        let jump = |y: &[f32]| y.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        let changing = |i: usize| Params { denoise: i / 10 % 2 == 1, ..PLAIN };
+        let y = feed(&mut Engine::new(), changing, &hum);
+        let (found, steady) = (jump(&y[48_000..]), jump(&hum));
+        assert!(found <= 1.5 * steady, "{found} / {steady}");
+    }
+
+    #[test]
     fn broken_settings_are_survived() {
         for v in [f32::NAN, f32::INFINITY, -1e9] {
             for pitch in [Pitch::Shift(v), Pitch::Fixed(v)] {

@@ -10,7 +10,7 @@ pub enum Effect {
     Cave,
 }
 
-pub struct Effects {
+pub(crate) struct Effects {
     current: Effect,
     wanted: Effect,
     radio: Radio,
@@ -193,6 +193,15 @@ mod tests {
         let peak = |from: usize| db(y[from..][..4800].iter().fold(0.0, |m, v| m.max(v.abs())));
         assert!(peak(14_400) > -60.0, "{}", peak(14_400));
         assert!(peak(192_000) < -80.0, "{}", peak(192_000));
+    }
+
+    #[test]
+    fn cave_forgets_the_old_echo() {
+        let mut x = vec![0.0; 48_000];
+        x[..9600].copy_from_slice(&sine(440.0, 0.2));
+        let y = run(|i| if (20..30).contains(&i) { Effect::None } else { Effect::Cave }, &x);
+        assert!(rms(&y[9600..10_080]) > 1e-4, "yankı hiç başlamadı");
+        assert_eq!(rms(&y[30 * BLOCK..]), 0.0);
     }
 
     #[test]

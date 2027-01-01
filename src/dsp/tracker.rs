@@ -3,7 +3,7 @@
 use super::biquad::Biquad;
 use super::{BLOCK, Block};
 
-pub const SHORTEST: f32 = 96.0; // 500 Hz
+pub const SHORTEST: f32 = 48.0; // 1000 Hz; bağıran biri 500 Hz'i aşar
 pub const LONGEST: f32 = 686.0; // 70 Hz
 /// Perdesiz seslerde ("s", "f") kullanılan sabit adım: 5 ms.
 pub const UNVOICED: f32 = 240.0;
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn finds_the_pitch() {
-        for f0 in [75.0, 110.0, 220.0, 330.0, 480.0] {
+        for f0 in [75.0, 110.0, 220.0, 330.0, 480.0, 600.0, 750.0] {
             let e = track(&voice(f0, 1000.0, 0.6))[50];
             let found = SAMPLE_RATE as f32 / e.period;
             assert!(e.voiced && (found / f0 - 1.0).abs() < 0.02, "{f0} Hz yerine {found}: {e:?}");
