@@ -69,14 +69,16 @@ tr.CableTitle=Ses kablosu: VB-CABLE
 en.CableTitle=Audio cable: VB-CABLE
 tr.CableSub=Değişen sesin Discord'a ve oyunlara ulaşması için gerekir.
 en.CableSub=Your changed voice needs it to reach Discord and games.
-tr.CableText=VB-CABLE, VB-Audio'nun ücretsiz sanal ses kablosu. Bizim programımız değil ve kaynak kodu kapalıdır. Bağışla desteklenir; beğenirsen sitesinden üreticisine destek olabilirsin.%n%nKutuyu işaretli bırakırsan kurulumun sonunda VB-CABLE'ın kendi penceresi açılır ve Windows yönetici izni ister. O pencerede "Install Driver" düğmesine bas, bitince bilgisayarı yeniden başlat.
-en.CableText=VB-CABLE is a free virtual audio cable by VB-Audio. It is not our program and its source code is closed. VB-CABLE is a donationware, all participations are welcome.%n%nIf you leave the box ticked, VB-CABLE's own window opens at the end of the setup and Windows asks for administrator permission. Press "Install Driver" in that window, then restart the computer.
+tr.CableText=VB-CABLE, VB-Audio'nun ücretsiz sanal ses kablosu. Bizim programımız değil ve kaynak kodu kapalıdır. Bağışla desteklenir; beğenirsen sitesinden üreticisine destek olabilirsin.%n%nKutuyu işaretli bırakırsan kurulumun sonunda VB-CABLE'ın kendi penceresi açılır ve Windows yönetici izni ister. O pencerede "Install Driver" düğmesine bas, bitince pencereyi kapat.
+en.CableText=VB-CABLE is a free virtual audio cable by VB-Audio. It is not our program and its source code is closed. VB-CABLE is a donationware, all participations are welcome.%n%nIf you leave the box ticked, VB-CABLE's own window opens at the end of the setup and Windows asks for administrator permission. Press "Install Driver" in that window, then close it.
 tr.CableBox=VB-CABLE'ı da kur
 en.CableBox=Install VB-CABLE too
 tr.CableWait=VB-CABLE penceresi açık: "Install Driver" düğmesine bas, bitince pencereyi kapat.
 en.CableWait=The VB-CABLE window is open: press "Install Driver", then close it when it is done.
 tr.CableFailed=VB-CABLE kurulmadı. {#Name} açılır ama değişen sesin Discord'a ulaşmaz. Sonradan kurmak istersen bu kurulumu yeniden çalıştır.
 en.CableFailed=VB-CABLE was not installed. {#Name} will open, but your changed voice will not reach Discord. Run this setup again if you want to install it later.
+tr.CableDone=Discord'da ya da oyunda mikrofon olarak "CABLE Output"u seç. Listede görünmezse ya da ses gitmezse bilgisayarı yeniden başlat.
+en.CableDone=In Discord or your game, choose "CABLE Output" as your microphone. If it is not listed or no sound comes through, restart the computer.
 tr.CableRemove=VB-CABLE da kaldırılsın mı?%n%nBaşka programlar onu kullanıyor olabilir. "Evet" dersen VB-CABLE'ın kendi penceresi açılır; orada "Remove Driver" düğmesine bas ve bilgisayarı yeniden başlat.
 en.CableRemove=Do you also want to remove VB-CABLE?%n%nOther programs may be using it. If you choose "Yes", VB-CABLE's own window opens; press "Remove Driver" there and restart the computer.
 
@@ -122,9 +124,6 @@ const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
   CableKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\VB:VBCABLE {87459874-1236-4469}';
   SetupName = 'rst-voice-changer-kurulum-x64';
-
-var
-  Restart: Boolean;
 
 { İlk kurulumda işaretli. Sonrasında kısayol duruyorsa işaretli: silinen kısayol
   güncellemeyle geri gelmez. }
@@ -214,6 +213,7 @@ end;
 var
   CablePage: TWizardPage;
   CableBox: TNewCheckBox;
+  CableAdded: Boolean;
 
 { Sessiz kurulumda pencere açılamaz; o zaman kablo da kurulmaz. }
 function WantsCable: Boolean;
@@ -272,22 +272,20 @@ begin
   WizardForm.StatusLabel.Caption := CustomMessage('CableWait');
   if not ShellExec('', Dir + '\VBCABLE_Setup_x64.exe', '', Dir, SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
     Log('VB-CABLE açılamadı: ' + SysErrorMessage(Code));
-  Restart := HasCable;
-  if not Restart then
+  CableAdded := HasCable;
+  if not CableAdded then
     SuppressibleMsgBox(CustomMessage('CableFailed'), mbInformation, MB_OK, IDOK);
 end;
-#endif
 
-{ Inno Setup bunu dosyalar kurulunca, ssPostInstall'dan önce ve bir kez sorar. Kablo bu yüzden
-  burada kurulur; sonra kurulursa son sayfada yeniden başlatma önerilmez. }
-function NeedRestart: Boolean;
+{ VB-CABLE yeniden başlatmayı önerir ama denemelerde gerekmedi; soru yerine not yazılır. }
+procedure CurPageChanged(CurPageID: Integer);
 begin
-#ifdef Cable
-  if WantsCable then
-    InstallCable;
-#endif
-  Result := Restart;
+  if (CurPageID <> wpFinished) or not CableAdded then
+    exit;
+  WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + CustomMessage('CableDone');
+  WizardForm.RunList.Top := WizardForm.RunList.Top + WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
 end;
+#endif
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
@@ -307,6 +305,10 @@ begin
     RegDeleteValue(HKCU, RunKey, '{#Program}');
   if WizardIsTaskSelected('eskiler') then
     FindOldSetups(True);
+#ifdef Cable
+  if WantsCable then
+    InstallCable;
+#endif
 end;
 
 { Sürücüyü yalnızca VB-CABLE'ın kendi kurulum programı kaldırır. Kayıtlı yolu çalışmazsa

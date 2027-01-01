@@ -27,6 +27,7 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Dosyanın simgesi ve sürüm bilgisi | `build.rs` |
 | Programın yanına konan sahte DLL yüklenmez | `build.rs`, `tests/dll.rs` |
 | Kurulum, güncelleme ve kaldırma; gerçek kurulumla denendi | `installer/`, `tests/kurulum.rs` |
+| Yayın hattı, SBOM ve köken belgesi; 0.1.0 sürümünde çalıştı, inen dosyalar doğrulandı | `.github/workflows/release.yml` |
 | Genel kısayollar; başka programda olan kısayol yazılır, bırakılınca geri verilir | `src/hotkey.rs`, `src/win.rs` |
 | Ayarlar, saatin yanındaki simge, tek kopya, Windows ile başlama, yeni sürüm bildirimi, Hakkında | `src/ui/settings.rs`, `src/ui/app.rs`, `src/win.rs` |
 | Kilitli bağımlılıklar, açık ve lisans denetimi, CodeQL, Scorecard, sır taraması, tam SHA'ya sabitlenmiş eylemler | `.github/workflows/`, `deny.toml` |
@@ -37,12 +38,11 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Eksik | Ne zaman |
 | --- | --- |
 | Gecikmenin kabloyla ölçülmüş p50, p95 ve en yüksek değeri | Kabloyla ölçümde |
-| Yayın hattı, SBOM ve köken belgesi yazıldı, GitHub'da hiç çalışmadı | İlk sürüm etiketinde |
 | `zvariant`, `zvariant_derive` ve `zbus_names` artık bakım görmüyor (RUSTSEC-2026-0370, 0371, 0372). Yalnızca Linux'ta, `eframe` üzerinden gelirler; Windows programında yoklar. Scorecard bu yüzden uyarır | Linux sürümünden önce |
 
 ## VB-CABLE denemesi
 
-1 Ocak 2027'de GitHub'ın boş Windows Server 2025 makinesinde, kurulum penceresinin düğmelerine basılarak denendi. VB-CABLE bizim kurulumdan kuruldu, program kabloyu tanıdı, ikisi de kaldırıldı. Kalıcı bir test değildir; kurulumun kablo adımı değişirse elle yinelenmeli. O makinede OpenGL 2 olmadığı için programın penceresi açılmadı, yalnızca uyarısı görüldü. Kablodan ses geçirilmedi.
+1 Ocak 2027'de GitHub'ın boş Windows Server 2025 makinesinde, kurulum penceresinin düğmelerine basılarak denendi. VB-CABLE bizim kurulumdan kuruldu, program kabloyu tanıdı, ikisi de kaldırıldı. Gerçek bir Windows 11 bilgisayarda da yayınlanan kurulumla, yeniden başlatmadan kuruldu. Kalıcı bir test değildir; kurulumun kablo adımı değişirse elle yinelenmeli. O makinede OpenGL 2 olmadığı için programın penceresi açılmadı, yalnızca uyarısı görüldü. Kablodan ses geçirilmedi.
 
 ## Gerçek aygıtta denenmedi
 

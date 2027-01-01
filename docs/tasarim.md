@@ -32,7 +32,7 @@ Zor kısım sesi değiştirmek değil, değişen sesi Discord'a mikrofon olarak 
 | --- | --- | --- | --- |
 | Bizim programın yetkisi | Normal kullanıcı | Yönetici | Yönetici ve çekirdek |
 | Sisteme kurulan | VB-Audio'nun kendi sürücüsü | Ses hizmetine imzasız DLL ve kayıt defteri | Windows çekirdeğine sürücü |
-| Kullanıcının işi | Bizim kurulum, yeniden başlatma, Discord'da mikrofon seçimi | Yalnızca bizim kurulum | Yalnızca bizim kurulum |
+| Kullanıcının işi | Bizim kurulum, Discord'da mikrofon seçimi | Yalnızca bizim kurulum | Yalnızca bizim kurulum |
 | Hatamızın etkisi | Yalnızca bizim program kapanır | Bütün bilgisayarın sesi etkilenebilir | Mavi ekran |
 | Maliyet | Ücretsiz; adı ve bağış yolu gösterilmeli | Yok | EV sertifikası ve Microsoft onayı |
 | Zayıf yanı | VB-CABLE kapalı kaynak; program kapalıyken karşı taraf seni duymaz | İmzasız yüklenip yüklenmediği belirsiz, antivirüs uyarısı olasılığı yüksek | Tek kişilik proje için ağır |
