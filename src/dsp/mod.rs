@@ -2,6 +2,7 @@
 //! Her parça `process` ile bloğu yerinde değiştirir ve o sırada bellek ayırmaz.
 
 mod biquad;
+pub mod effects;
 pub mod limiter;
 pub mod pitch;
 pub mod psola;
