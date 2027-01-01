@@ -27,8 +27,6 @@ use theme::Tone;
 
 /// Bu genişlikten sonra yazılar yüzün yanına geçer.
 const WIDE: f32 = 860.0;
-/// Bu genişlikten sonra ayarlar düğmesinin adı da yazar.
-const NAMED: f32 = 1060.0;
 /// Bu genişliğin altında sesler iki sıraya bölünür.
 const ONE_ROW: f32 = 640.0;
 const SWITCH: egui::Vec2 = vec2(128.0, 46.0);
@@ -118,6 +116,8 @@ impl Screen {
         screen.shade = screen.goal();
         screen.program.close_to_tray = c.close_to_tray;
         screen.program.check_updates = c.check_updates;
+        screen.program.keys = [c.mute_key, c.effect_key];
+        screen.program.key_sound = c.key_sound;
         screen
     }
 
@@ -132,6 +132,9 @@ impl Screen {
             muted: self.setup.muted,
             close_to_tray: self.program.close_to_tray,
             check_updates: self.program.check_updates,
+            mute_key: self.program.keys[0],
+            effect_key: self.program.keys[1],
+            key_sound: self.program.key_sound,
             tunes: changed.map(|(p, t)| (p.id.to_owned(), t)).collect(),
         }
     }
@@ -269,15 +272,14 @@ impl Screen {
     fn devices(&mut self, ui: &mut Ui, w: f32) {
         if w >= WIDE {
             ui.horizontal(|ui| {
-                let rest = if w >= NAMED { 450.0 } else { 372.0 };
-                let each = ((ui.available_width() - rest) / 2.0 - 12.0).min(460.0);
+                let each = ((ui.available_width() - 372.0) / 2.0 - 12.0).min(460.0);
                 self.choices(ui, each);
-                self.switches(ui, w >= NAMED);
+                self.switches(ui);
             });
         } else {
             let each = ui.available_width();
             self.choices(ui, each);
-            ui.horizontal(|ui| self.switches(ui, false));
+            ui.horizontal(|ui| self.switches(ui));
         }
     }
 
@@ -286,11 +288,11 @@ impl Screen {
         choose(ui, "Çıkış", &self.devices, false, &mut self.setup.output, each);
     }
 
-    fn switches(&mut self, ui: &mut Ui, named: bool) {
+    fn switches(&mut self, ui: &mut Ui) {
         ui.add(Checkbox::new(&mut self.denoise, "Gürültüyü azalt"));
         ui.add(Checkbox::new(&mut self.setup.monitor, "Kendimi duy"))
             .on_hover_text("Kulaklık tak; hoparlörde ses çınlar.");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.gear(ui, named));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.gear(ui));
     }
 
     /// Sahnedeki büyük yüz. Konuştukça ağzı oynar, gözleri fareyi izler.
@@ -391,7 +393,7 @@ impl Screen {
             .fill(self.shade.ink)
             .stroke(egui::Stroke::NONE)
             .min_size(SWITCH);
-        if ui.add(button).clicked() {
+        if self.program.hint(ui.add(button), 0).clicked() {
             *muted = !*muted;
         }
     }
@@ -399,7 +401,8 @@ impl Screen {
     /// Efekt kapalıyken ses değişmeden gitmeye devam eder.
     fn bypass(&mut self, ui: &mut Ui) {
         let text = if self.on { "Efekti kapat" } else { "Efekti aç" };
-        if ui.add(Button::new(text).min_size(vec2(0.0, SWITCH.y))).clicked() {
+        let button = ui.add(Button::new(text).min_size(vec2(0.0, SWITCH.y)));
+        if self.program.hint(button, 1).clicked() {
             self.on = !self.on;
         }
     }
@@ -632,6 +635,7 @@ pub mod preview {
 mod tests {
     use super::*;
     use crate::audio::devices::Problem;
+    use crate::hotkey::Hotkey;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
@@ -814,6 +818,8 @@ mod tests {
             muted: true,
         };
         s.program.close_to_tray = true;
+        s.program.keys = [None, Some(Hotkey::ctrl_alt_f(3))];
+        s.program.key_sound = false;
         let again = Screen::from_config(&s.config());
         assert_eq!(again.config(), s.config());
         // Hoparlörde çınlamasın diye "Kendimi duy" yeniden açılmaz.

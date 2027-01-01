@@ -6,10 +6,13 @@ use super::theme::Tone;
 use super::{Screen, TITLE, page, theme};
 use crate::audio::devices::{self, Device, Setup};
 use crate::audio::live::Live;
+use crate::audio::live::State;
 use crate::config::Config;
 use crate::dsp::engine::Params;
+use crate::hotkey::Hotkey;
 use crate::update::{self, Answer};
-use crate::{icon, win};
+use crate::win::Hotkeys;
+use crate::{icon, signal, win};
 use eframe::egui::{Color32, Context, IconData, Ui, ViewportBuilder, ViewportCommand};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -22,6 +25,8 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 const SETTLE: Duration = Duration::from_secs(1);
 /// Pencere yokken simgenin sesin durumuna bakma aralığı.
 const LOOK_MS: u32 = 1000;
+/// Kısayoldan sonra, sonucu hemen duyurmak için.
+const SOON_MS: u32 = 30;
 
 pub struct Start {
     pub config: Config,
@@ -36,6 +41,8 @@ pub struct Start {
 enum Msg {
     Answer(Answer),
     Mute,
+    /// Genel kısayola basıldı: 0 susturma, 1 efekt.
+    Key(usize),
     Show,
     Quit,
 }
@@ -152,6 +159,10 @@ struct App {
     inbox: Inbox,
     rx: Receiver<Msg>,
     tray: Option<Tray>,
+    /// Windows'a kayıtlı kısayollar ve hangi tuşlarla kaydedildikleri.
+    hotkeys: Option<(Hotkeys, [Option<Hotkey>; 2])>,
+    /// Susturma kısayoluna basıldı, sesi mikrofon gerçekten kapanınca ya da açılınca çalar.
+    due: bool,
     show: bool,
     quit: bool,
 }
@@ -190,12 +201,22 @@ impl App {
             // Simge kurulamadıysa gizli başlamak programı ulaşılmaz yapardı.
             show: !s.hidden || tray.is_none(),
             tray,
+            hotkeys: None,
+            due: false,
             quit: false,
             screen,
         };
         // Yönetici olarak açıldıysa sorulmaz: sayfa düğmesi tarayıcıyı da yönetici açardı.
         if app.screen.program.check_updates && !s.read_only {
             app.check_update();
+        }
+        app.sync_hotkeys();
+        let p = &mut app.screen.program;
+        let lost = p.keys.iter().zip(p.taken).find_map(|(k, taken)| k.filter(|_| taken));
+        if let (Some(key), None) = (lost, &p.notice) {
+            p.notice = Some(format!(
+                "{key} başka bir programda, burada çalışmıyor. Ayarlar'daki Kısayollar'dan değiştir."
+            ));
         }
         app
     }
@@ -214,11 +235,56 @@ impl App {
                     self.screen.program.answer = Some(a);
                 }
                 Msg::Mute => self.screen.setup.muted = !self.screen.setup.muted,
+                Msg::Key(0) => {
+                    self.screen.setup.muted = !self.screen.setup.muted;
+                    self.due = true;
+                }
+                Msg::Key(_) => {
+                    self.screen.on = !self.screen.on;
+                    if self.screen.program.key_sound {
+                        signal::play(self.screen.on);
+                    }
+                }
                 Msg::Show => self.show = true,
                 Msg::Quit => self.quit = true,
             }
         }
         self.screen.state = self.live.state();
+    }
+
+    /// Susturma sesi, isteneni değil olanı söyler: mikrofon kapanmadan "kapandı" demez.
+    fn announce(&mut self) {
+        let muted = self.screen.setup.muted;
+        let arrived = match self.live.state() {
+            State::Muted => muted,
+            State::Running { .. } => !muted,
+            // Mikrofon açılamadı; "açıldı" sesi yanlış olurdu.
+            State::Waiting(_) if !muted => {
+                self.due = false;
+                false
+            }
+            _ => false,
+        };
+        if self.due && arrived {
+            self.due = false;
+            if self.screen.program.key_sound {
+                signal::play(!muted);
+            }
+        }
+    }
+
+    fn sync_hotkeys(&mut self) {
+        let p = &mut self.screen.program;
+        let wanted = if p.capture.is_some() { [None; 2] } else { p.keys };
+        if self.hotkeys.as_ref().is_some_and(|(_, now)| *now == wanted) {
+            return;
+        }
+        // Önce eskiler bırakılır, yoksa kendi kısayolumuz bize "dolu" görünürdü.
+        self.hotkeys = None;
+        let to = self.inbox.clone();
+        let new = Hotkeys::new(wanted, move |i| to.send(Msg::Key(i)));
+        p.taken = new.taken;
+        self.hotkeys = Some((new, wanted));
     }
 
     /// Ekrandaki değişiklikleri sese, simgeye ve dosyaya götürür.
@@ -234,6 +300,8 @@ impl App {
             self.live.set_setup(now.0.clone());
         }
         self.sent = now;
+        self.announce();
+        self.sync_hotkeys();
         if let Some(tray) = &mut self.tray {
             tray.sync(&self.screen);
         }
@@ -296,6 +364,7 @@ impl App {
 
     fn window_closed(&mut self) {
         self.screen.program.shown = false;
+        self.screen.program.capture = None;
         self.sync();
         self.save();
         self.quit |= !self.screen.program.close_to_tray || self.tray.is_none();
@@ -340,7 +409,14 @@ impl eframe::App for View<'_> {
         }
         // Ağız saniyede 30 kez yenilenir; uyuyan ya da küçültülmüş pencere boşuna çalışmaz.
         let busy = app.screen.live() && !ctx.input(|i| i.viewport().minimized == Some(true));
-        ctx.request_repaint_after(Duration::from_millis(if busy { 33 } else { 300 }));
+        let pause = if app.due {
+            SOON_MS.into()
+        } else if busy {
+            33
+        } else {
+            300
+        };
+        ctx.request_repaint_after(Duration::from_millis(pause));
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
@@ -368,7 +444,7 @@ pub fn run(s: Start) -> eframe::Result {
             return Ok(());
         }
         if !std::mem::take(&mut app.show) {
-            win::wait(LOOK_MS);
+            win::wait(if app.due { SOON_MS } else { LOOK_MS });
             continue;
         }
         let viewport = ViewportBuilder::default()

@@ -4,8 +4,10 @@
 pub mod audio;
 pub mod config;
 pub mod dsp;
+pub mod hotkey;
 mod icon;
 pub mod presets;
+mod signal;
 pub mod ui;
 mod update;
 pub mod win;

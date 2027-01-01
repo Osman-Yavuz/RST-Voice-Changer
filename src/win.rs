@@ -1,12 +1,17 @@
 //! Windows çağrıları. `unsafe` yalnızca burada ve `update.rs` içindeki ağ sorgusundadır.
 #![allow(unsafe_code)]
 
+use crate::hotkey::Hotkey;
 use std::ptr::{null, null_mut};
+use std::sync::mpsc::sync_channel;
+use std::thread::JoinHandle;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT};
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -156,6 +161,66 @@ pub fn claim_single_instance() -> bool {
     }
 }
 
+/// Windows'a kayıtlı iki genel kısayol. Klavye dinlenmez: Windows yalnızca bu tuşlara basılınca
+/// haber verir. Bırakılınca kayıtlar silinir ve tuşlar öteki programlara döner.
+pub struct Hotkeys {
+    worker: Option<JoinHandle<()>>,
+    thread: u32,
+    /// Başka bir programda olduğu için alınamayanlar.
+    pub taken: [bool; 2],
+}
+
+impl Hotkeys {
+    pub fn new(keys: [Option<Hotkey>; 2], pressed: impl Fn(usize) + Send + 'static) -> Hotkeys {
+        let (tx, rx) = sync_channel(1);
+        let worker = std::thread::spawn(move || {
+            // GÜVENLİK: `msg` çağrılar boyunca geçerlidir. Kısayollar bu iş parçacığına
+            // kaydedilir ve yalnızca burada silinir. PeekMessage, `drop` mesajı
+            // gönderebilsin diye mesaj kuyruğunu kurar.
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                PeekMessageW(&mut msg, null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
+                let taken = [0, 1].map(|i| keys[i].is_some_and(|k| !grab(i as i32, k)));
+                let _ = tx.send((GetCurrentThreadId(), taken));
+                while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 && msg.message != WM_APP {
+                    if msg.message == WM_HOTKEY && msg.wParam < 2 {
+                        pressed(msg.wParam);
+                    }
+                }
+                for i in 0..2 {
+                    UnregisterHotKey(null_mut(), i);
+                }
+            }
+        });
+        let (thread, taken) = rx.recv().unwrap_or((0, [true; 2]));
+        Hotkeys { worker: Some(worker), thread, taken }
+    }
+}
+
+impl Drop for Hotkeys {
+    fn drop(&mut self) {
+        wake(self.thread);
+        if let Some(w) = self.worker.take() {
+            let _ = w.join();
+        }
+    }
+}
+
+/// Basılı tutmak tekrar saymaz.
+fn grab(id: i32, k: Hotkey) -> bool {
+    let on = |yes: bool, flag| if yes { flag } else { 0 };
+    let with = MOD_NOREPEAT | on(k.ctrl, MOD_CONTROL) | on(k.alt, MOD_ALT) | on(k.shift, MOD_SHIFT);
+    // GÜVENLİK: pencere yerine çağıran iş parçacığı verilir; işaretçi yoktur.
+    unsafe { RegisterHotKey(null_mut(), id, with, k.code.into()) != 0 }
+}
+
+/// Bellekteki WAV sesini çalar ve bitmesini bekler. Çalamazsa `false`.
+pub fn play(wav: &[u8]) -> bool {
+    // GÜVENLİK: SND_ASYNC verilmediği için çağrı ses bitince döner, tampon o ana kadar yaşar.
+    // WAV'ın başlığındaki boylar tamponla aynıdır; onu `signal.rs` kurar.
+    unsafe { PlaySoundW(wav.as_ptr() as _, null_mut(), SND_MEMORY | SND_NODEFAULT) != 0 }
+}
+
 fn show_signal() -> HANDLE {
     // GÜVENLİK: ad sıfırla biter.
     unsafe { CreateEventW(null(), 0, 0, wide("RST-Voice-Changer-Goster").as_ptr()) }
@@ -294,6 +359,22 @@ mod tests {
         assert!(after, "Görev Yöneticisi'nin kapattığı görülmedi");
         assert_eq!(cleaned, (true, true));
         assert!(!registered(&name));
+    }
+
+    /// Aynı kısayolu iki kez almak, başka programda olmasıyla aynıdır. Kimsenin kullanmadığı
+    /// F23 ve F24 ile denenir.
+    #[test]
+    fn a_shortcut_is_held_once_works_and_is_given_back() {
+        let key = |n: u16| Some(Hotkey { ctrl: true, alt: true, shift: true, code: 0x6F + n });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let first = Hotkeys::new([key(23), None], move |i| tx.send(i).unwrap());
+        assert_eq!(first.taken, [false, false]);
+        assert_eq!(Hotkeys::new([key(23), key(24)], |_| ()).taken, [true, false]);
+        // GÜVENLİK: mesaj işaretçi taşımaz; gerçek tuşa basmak öndeki programa da giderdi.
+        unsafe { PostThreadMessageW(first.thread, WM_HOTKEY, 0, 0) };
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(0));
+        drop(first);
+        assert_eq!(Hotkeys::new([key(23), None], |_| ()).taken, [false, false]);
     }
 
     #[test]

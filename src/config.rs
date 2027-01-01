@@ -1,6 +1,7 @@
 //! Ayar dosyası. Sınırlı boyutta okunur, yarıda kesilse de bozulmadan yazılır.
 
-use serde::{Deserialize, Serialize};
+use crate::hotkey::Hotkey;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -34,6 +35,13 @@ pub struct Config {
     pub close_to_tray: bool,
     /// Açılışta GitHub'a yeni sürüm sorulsun mu?
     pub check_updates: bool,
+    /// Dosyada boş metin, kısayol yok demektir.
+    #[serde(with = "shortcut")]
+    pub mute_key: Option<Hotkey>,
+    #[serde(with = "shortcut")]
+    pub effect_key: Option<Hotkey>,
+    /// Kısayola basılınca kısa bir ses çalsın mı?
+    pub key_sound: bool,
     /// Yalnızca değiştirilmiş sürgüler.
     pub tunes: BTreeMap<String, Tune>,
 }
@@ -50,8 +58,29 @@ impl Default for Config {
             // Pencereyi kapatan, mikrofonun da kapandığını sanır; açık kalmasını kendisi ister.
             close_to_tray: false,
             check_updates: true,
+            // Ctrl+Alt+F8 EasyPeek'indir.
+            mute_key: Some(Hotkey::ctrl_alt_f(9)),
+            effect_key: Some(Hotkey::ctrl_alt_f(10)),
+            key_sound: true,
             tunes: BTreeMap::new(),
         }
+    }
+}
+
+/// TOML'da boş değer yoktur; silinmiş kısayol boş metinle yazılır ki varsayılana dönmesin.
+mod shortcut {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(k: &Option<Hotkey>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&k.map(String::from).unwrap_or_default())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Hotkey>, D::Error> {
+        let text = String::deserialize(d)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        Hotkey::try_from(text).map(Some).map_err(serde::de::Error::custom)
     }
 }
 
@@ -140,6 +169,8 @@ mod tests {
         c.tunes.insert("dev".into(), Tune { pitch: -7.5, formant: 2.0 });
         c.save(&path).unwrap();
         c.close_to_tray = true;
+        c.mute_key = None;
+        c.effect_key = Some(Hotkey::ctrl_alt_f(1));
         c.save(&path).unwrap();
         assert_eq!(Config::load(&path), (c, None));
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "geçici dosya kaldı");
@@ -156,7 +187,9 @@ mod tests {
     #[test]
     fn a_broken_or_huge_file_is_refused_and_kept_aside() {
         let path = folder("bozuk").join(FILE);
-        for text in ["voice = belki".to_string(), "#".repeat(1 << 20), "tunes = 3".into()] {
+        for text in
+            ["voice = belki".to_string(), "#".repeat(1 << 20), "mute_key = \"Ctrl+C\"".into()]
+        {
             fs::write(&path, &text).unwrap();
             let (c, error) = Config::load(&path);
             assert_eq!(c, Config::default());

@@ -3,10 +3,11 @@
 use super::Screen;
 use super::theme::{self, Tone};
 use crate::config::Config;
+use crate::hotkey::Hotkey;
 use crate::update::Answer;
 use eframe::egui::{
-    self, Align, Button, Checkbox, Frame, Id, Layout, Margin, Modal, RichText, Role, ScrollArea,
-    Stroke, Ui, Vec2, WidgetInfo, vec2,
+    self, Align, Button, Checkbox, Event, Frame, Id, Key, Layout, Margin, Modal, Modifiers,
+    Response, RichText, Role, ScrollArea, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Pencerenin, programdan yapmasını istediği iş.
@@ -27,6 +28,7 @@ pub enum Ask {
 enum Tab {
     #[default]
     Program,
+    Keys,
     Update,
     Windows,
     About,
@@ -40,6 +42,15 @@ pub struct Program {
     pub check_updates: bool,
     /// Windows'taki kaydın şu anki hâli; dosyada tutulmaz.
     pub autostart: bool,
+    /// Genel kısayollar: susturma ve efekt.
+    pub keys: [Option<Hotkey>; 2],
+    /// Başka bir programda olduğu için alınamayanlar.
+    pub taken: [bool; 2],
+    /// Yeni tuşu beklenen kısayol. Bu sırada eski kısayollar çalışmaz, yoksa basılan tuş
+    /// pencereye hiç gelmezdi.
+    pub capture: Option<usize>,
+    refused: Option<String>,
+    pub key_sound: bool,
     /// Saatin yanındaki simge kurulabildi mi?
     pub tray: bool,
     /// Yönetici olarak açıldıysa hiçbir şey kaydedilmez.
@@ -61,6 +72,11 @@ impl Default for Program {
             close_to_tray: c.close_to_tray,
             check_updates: c.check_updates,
             autostart: false,
+            keys: [c.mute_key, c.effect_key],
+            taken: [false; 2],
+            capture: None,
+            refused: None,
+            key_sound: c.key_sound,
             tray: true,
             read_only: false,
             checking: false,
@@ -73,18 +89,16 @@ impl Default for Program {
 }
 
 impl Screen {
-    pub(super) fn gear(&mut self, ui: &mut Ui, named: bool) {
+    pub(super) fn gear(&mut self, ui: &mut Ui) {
         let size = vec2(42.0, ui.spacing().interact_size.y);
-        let r = ui.add(Button::new(if named { "Ayarlar" } else { "" }).min_size(size));
-        if !named {
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Ayarlar"));
-            let (p, at, ink) = (ui.painter(), r.rect.center(), self.shade.ink);
-            for i in 0..8 {
-                let way = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
-                p.line_segment([at + way * 5.0, at + way * 9.5], Stroke::new(3.5, ink));
-            }
-            p.circle_stroke(at, 5.5, Stroke::new(3.0, ink));
+        let r = ui.add(Button::new("").min_size(size));
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Ayarlar"));
+        let (p, at, ink) = (ui.painter(), r.rect.center(), self.shade.ink);
+        for i in 0..8 {
+            let way = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
+            p.line_segment([at + way * 5.0, at + way * 9.5], Stroke::new(3.5, ink));
         }
+        p.circle_stroke(at, 5.5, Stroke::new(3.0, ink));
         if r.on_hover_text("Ayarlar").clicked() {
             self.program.shown = true;
         }
@@ -115,14 +129,19 @@ impl Screen {
     }
 
     pub(super) fn settings(&mut self, ui: &mut Ui, view: egui::Vec2) {
-        if !self.program.shown {
+        // Başka bölüme ya da pencereye geçen, tuş seçmekten vazgeçmiştir.
+        let p = &mut self.program;
+        if !p.shown || p.tab != Tab::Keys || !ui.input(|i| i.focused) {
+            p.capture = None;
+        }
+        if !p.shown {
             return;
         }
         let paper = Tone { back: ui.visuals().window_fill, ink: theme::tone("").ink };
         let edge = if view.x < 500.0 { 16 } else { 26 };
         let frame =
             Frame::new().fill(paper.back).corner_radius(18).inner_margin(Margin::same(edge));
-        let wide = (view.x - 2.0 * edge as f32 - 24.0).min(520.0);
+        let wide = (view.x - 2.0 * edge as f32 - 24.0).min(580.0);
         let high = view.y - 2.0 * edge as f32 - 24.0;
         let r = Modal::new(Id::unique("ayarlar")).frame(frame).show(ui.ctx(), |ui| {
             theme::on(ui, paper);
@@ -138,6 +157,7 @@ impl Screen {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for (tab, name) in [
                     (Tab::Program, "Program"),
+                    (Tab::Keys, "Kısayollar"),
                     (Tab::Update, "Güncelleme"),
                     (Tab::Windows, "Windows"),
                     (Tab::About, "Hakkında"),
@@ -166,6 +186,8 @@ impl Screen {
     }
 }
 
+const KEY_NAMES: [&str; 2] = ["Mikrofonu sustur ya da aç", "Efekti kapat ya da aç"];
+
 impl Program {
     fn rows(&mut self, ui: &mut Ui) {
         if self.read_only {
@@ -173,6 +195,7 @@ impl Program {
         }
         match self.tab {
             Tab::Program => self.program_tab(ui),
+            Tab::Keys => self.keys_tab(ui),
             Tab::Update => self.update_tab(ui),
             Tab::Windows => self.windows_tab(ui),
             Tab::About => self.about_tab(ui),
@@ -200,6 +223,98 @@ impl Program {
             "Pencere açılmaz, simge saatin yanında durur ve mikrofonun açılır. Susturup \
              bıraktıysan kapalı kalır.",
         );
+    }
+
+    /// Üstüne gelince düğmenin kısayolunu söyler.
+    pub(super) fn hint(&self, button: Response, which: usize) -> Response {
+        match self.keys[which] {
+            Some(k) if !self.taken[which] => button.on_hover_text(k.to_string()),
+            _ => button,
+        }
+    }
+
+    fn keys_tab(&mut self, ui: &mut Ui) {
+        self.listen(ui);
+        note(ui, "Oyunda ya da başka bir programdayken de çalışır.");
+        for (i, name) in KEY_NAMES.into_iter().enumerate() {
+            let waiting = self.capture == Some(i);
+            // Düğmeler alt alta hizalansın; dar pencerede ad kendi satırına geçer.
+            let narrow = ui.available_width() < 430.0;
+            if narrow {
+                ui.label(name);
+            }
+            ui.horizontal(|ui| {
+                if !narrow {
+                    let left = ui.cursor().left();
+                    ui.label(name);
+                    ui.add_space((left + 210.0 - ui.cursor().left()).max(0.0));
+                }
+                let text = match self.keys[i] {
+                    _ if waiting => "Tuşlara bas".into(),
+                    Some(k) => k.to_string(),
+                    None => "Seç".into(),
+                };
+                let r = ui.add(Button::new(&text).selected(waiting).min_size(vec2(130.0, 38.0)));
+                r.widget_info(|| {
+                    WidgetInfo::labeled(Role::Button, true, format!("{name}: {text}"))
+                });
+                if r.clicked() {
+                    self.capture = if waiting { None } else { Some(i) };
+                    self.refused = None;
+                }
+                if self.keys[i].is_some() && !waiting {
+                    let r = ui.button("Kaldır");
+                    r.widget_info(|| {
+                        WidgetInfo::labeled(Role::Button, true, format!("{name}: Kaldır"))
+                    });
+                    if r.clicked() {
+                        self.keys[i] = None;
+                        self.refused = None;
+                    }
+                }
+            });
+            if self.taken[i] && self.keys[i].is_some() && !waiting {
+                note(ui, "Bu kısayol başka bir programda, burada çalışmıyor. Başka bir tane seç.");
+            }
+        }
+        if let Some(text) = &self.refused {
+            ui.label(text);
+        } else if self.capture.is_some() {
+            ui.label("F tuşu tek başına da olur. Harf ve rakamda Ctrl+Shift ya da Alt+Shift kullan. Vazgeçmek için Esc.");
+        }
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.key_sound, "Kısayola basınca kısa bir ses duy");
+        note(ui, "Açılınca yükselen, kapanınca alçalan bir ses. Yalnızca sen duyarsın.");
+    }
+
+    /// Yeni kısayol için basılan tuşu alır.
+    fn listen(&mut self, ui: &Ui) {
+        let Some(which) = self.capture else { return };
+        // Tüketilmezse Esc bütün ayarları kapatırdı.
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            (self.capture, self.refused) = (None, None);
+            return;
+        }
+        let pressed = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                Event::Key { key, pressed: true, repeat: false, modifiers: m, .. } => {
+                    Hotkey::new(m.ctrl, m.alt, m.shift, key.name())
+                }
+                _ => None,
+            })
+        });
+        match pressed {
+            Some(Ok(key)) if self.keys[1 - which] == Some(key) => {
+                self.refused =
+                    Some(format!("{key} öteki kısayolda kullanılıyor. Başka bir tane seç."));
+            }
+            Some(Ok(key)) => {
+                self.keys[which] = Some(key);
+                (self.capture, self.refused) = (None, None);
+            }
+            Some(Err(why)) => self.refused = Some(why.into()),
+            None => {}
+        }
     }
 
     fn update_tab(&mut self, ui: &mut Ui) {
@@ -290,7 +405,7 @@ mod tests {
     use super::super::tests::{click, window, window_of};
     use super::*;
     use crate::audio::live::State;
-    use eframe::egui::Key;
+    use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
     fn open() -> Screen {
@@ -339,6 +454,54 @@ mod tests {
         assert!(c.close_to_tray && !c.check_updates);
     }
 
+    fn press(h: &mut Harness<'static, Screen>, with: Modifiers, key: Key) {
+        h.key_press_modifiers(with, key);
+        h.run_steps(5);
+    }
+
+    #[test]
+    fn a_shortcut_is_chosen_by_pressing_it() {
+        let (ctrl_alt, ctrl_shift) =
+            (Modifiers::CTRL | Modifiers::ALT, Modifiers::CTRL | Modifiers::SHIFT);
+        let mut h = window(open());
+        click(&mut h, "Kısayollar");
+        let mute = "Mikrofonu sustur ya da aç: Ctrl+Alt+F9";
+        click(&mut h, mute);
+        assert_eq!(h.state().program.capture, Some(0));
+
+        // Kabul edilmeyen tuş nedenini yazar ve beklemeyi sürdürür.
+        press(&mut h, ctrl_alt, Key::Q);
+        h.get_by_label_contains("AltGr");
+        press(&mut h, ctrl_alt, Key::F10);
+        h.get_by_label_contains("öteki kısayolda kullanılıyor");
+        press(&mut h, ctrl_shift, Key::M);
+        h.get_by_label("Mikrofonu sustur ya da aç: Ctrl+Shift+M");
+        assert_eq!(h.state().program.capture, None);
+        assert_eq!(h.state().config().mute_key.unwrap().to_string(), "Ctrl+Shift+M");
+
+        // Esc yalnızca tuş seçmeyi bırakır, ayarları kapatmaz.
+        click(&mut h, "Efekti kapat ya da aç: Ctrl+Alt+F10");
+        press(&mut h, Modifiers::NONE, Key::Escape);
+        assert!(h.state().program.shown && h.state().program.capture.is_none());
+        click(&mut h, "Efekti kapat ya da aç: Kaldır");
+        h.get_by_label("Efekti kapat ya da aç: Seç");
+        assert_eq!(h.state().config().effect_key, None);
+
+        // Bölümden çıkmak da vazgeçmektir.
+        click(&mut h, "Efekti kapat ya da aç: Seç");
+        click(&mut h, "Program");
+        assert_eq!(h.state().program.capture, None);
+    }
+
+    #[test]
+    fn a_shortcut_held_by_another_program_is_told() {
+        let mut s = open();
+        s.program.taken = [true, false];
+        let mut h = window(s);
+        click(&mut h, "Kısayollar");
+        h.get_by_label_contains("burada çalışmıyor");
+    }
+
     #[test]
     fn a_new_version_is_told_in_the_window_and_can_be_put_off() {
         let mut s = Screen::default();
@@ -375,6 +538,7 @@ mod tests {
             let mut h = window_of(vec2(w, height), open());
             for (tab, label) in [
                 ("Program", "Windows açılınca başlat"),
+                ("Kısayollar", "Mikrofonu sustur ya da aç: Kaldır"),
                 ("Güncelleme", "Açılışta yeni sürüm var mı diye GitHub'a bak"),
                 ("Windows", "Ses aygıtları"),
                 ("Hakkında", "Sorun bildir"),

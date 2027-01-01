@@ -87,11 +87,15 @@ Görünüşün kuralları:
 - Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `faces.rs` karakterler, `theme.rs`
   renkler, `app.rs` ses, simge ve dosyayla bağ).
 
-Ayarlar dört bölümdür:
+Ayarlar çark düğmesiyle açılır ve beş bölümdür:
 
 - **Program:** pencereyi kapatınca saatin yanında çalışmaya devam etme ve Windows ile başlama. İkisi
   de kapalı gelir, çünkü ikisinde de mikrofon pencere görünmeden açık kalır. Başlangıç kutusu
   Windows'taki gerçek durumu gösterir; Görev Yöneticisi'nde kapatılmışsa işaretsizdir.
+- **Kısayollar:** susturma (Ctrl+Alt+F9) ve efekt (Ctrl+Alt+F10). Değiştirilir ya da kaldırılır.
+  Kısayol başka bir programdaysa bunu yazar. Basılınca kısa bir ses çalar; susturmanın sesi ancak
+  mikrofon gerçekten kapanınca ya da açılınca gelir. Ses varsayılan hoparlörden çıkar, karşı tarafa
+  gitmez.
 - **Güncelleme:** açılışta GitHub'a sorma (açık gelir) ve "Şimdi bak".
 - **Windows:** mikrofon izni ve ses aygıtları sayfalarını açar, bunları değiştirmez. Bilgisayarda
   ne tutulduğunu yazar.
@@ -104,7 +108,7 @@ açılırsa hiçbir ayar yazılmaz.
 - İlk açılışta üç adımlı yardım: mikrofonunu seç, kablonun hazır olduğunu gör, Discord'da "CABLE Output" seç.
 - "Sustur" mikrofonu ve çıkışı gerçekten kapatır. Pencere "Mikrofon kapalı" sözünü ancak aygıtlar bırakıldıktan sonra yazar. "Sesi aç" denene kadar hiçbir şey mikrofonu yeniden açmaz.
 - "Efekti kapat" sesi kesmez: sesin değişmeden geçer, başlık "Kendi sesin gidiyor" yazar. Program kapatılırken, karşı tarafın artık seni duymayacağı söylenir.
-- Genel kısayol sesi açıp kapatır. Kısayol `RegisterHotKey` ile alınır, klavye dinlenmez.
+- Genel kısayollar oyundayken de susturur ve efekti kapatır. `RegisterHotKey` ile alınır, klavye dinlenmez. Ctrl+C, Alt+F4 ve AltGr ile yazılan işaretler gibi her programda gereken tuşlar kabul edilmez.
 - "Kendimi duy" her açılışta kapalıdır; hoparlörle açılırsa ses çınlar.
 - Mikrofon ya da çıkış çekilirse program bunu yazar ve aygıt geri gelince devam eder.
 - Arayüz Türkçe başlar, İngilizce ilk sürümde vardır.
