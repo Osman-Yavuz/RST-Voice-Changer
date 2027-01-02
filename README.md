@@ -1,6 +1,6 @@
 # RST-Voice-Changer
 
-**English** | [Türkçe](README.tr.md) | [Website](https://osman-yavuz.github.io/RST-Voice-Changer/)
+**English** | [Türkçe](README.tr.md) | [Website](https://rstvoicechanger.app/)
 
 A free, open source, real-time voice changer for Discord and games. Written in Rust, for Windows 10 and 11. Linux and macOS versions are planned.
 
@@ -62,7 +62,7 @@ With [GitHub CLI](https://cli.github.com):
 gh attestation verify RST-Voice-Changer-Kurulum-x64.exe -R Osman-Yavuz/RST-Voice-Changer
 ```
 
-If this fails, do not run the file. Do not turn off your antivirus. The only official download is this repository.
+If this fails, do not run the file. Do not turn off your antivirus. The only official places are this repository and [rstvoicechanger.app](https://rstvoicechanger.app/), whose download button gives you the file from here.
 
 ## Questions
 

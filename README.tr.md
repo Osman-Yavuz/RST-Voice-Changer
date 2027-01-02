@@ -1,6 +1,6 @@
 # RST-Voice-Changer
 
-[English](README.md) | **Türkçe** | [Site](https://osman-yavuz.github.io/RST-Voice-Changer/tr/)
+[English](README.md) | **Türkçe** | [Site](https://rstvoicechanger.app/tr/)
 
 Discord'da ve oyunlarda sesini canlı olarak değiştiren, ücretsiz ve açık kaynaklı ses değiştirici. Şimdilik Windows için; Linux ve macOS sürümleri planlanıyor.
 

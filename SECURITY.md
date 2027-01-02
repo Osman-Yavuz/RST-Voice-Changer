@@ -2,7 +2,7 @@
 
 ## Resmi indirme yeri
 
-Sürümler yalnızca bu deponun [Releases](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases) sayfasında yayınlanır. Programı başka bir sitede görürsen dosya bizden değildir, çalıştırma.
+Sürümler yalnızca bu deponun [Releases](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases) sayfasında yayınlanır. Programın sitesi [rstvoicechanger.app](https://rstvoicechanger.app/); oradaki indirme düğmesi de bu sayfadaki dosyayı indirir. Programı başka bir sitede görürsen dosya bizden değildir, çalıştırma.
 
 ## Dosyayı doğrulama
 
