@@ -4,7 +4,7 @@
 //! yükseltir; her tanenin kendisini sıkıştırmak ağız boşluğunu küçültür.
 
 use super::parts::Noise;
-use super::tracker::{Estimate, LONGEST, PitchTracker, UNVOICED};
+use super::tracker::{Estimate, PitchTracker, UNVOICED};
 use super::{BLOCK, Block, SAMPLE_RATE};
 use std::f64::consts::{PI, TAU};
 
@@ -89,9 +89,9 @@ pub(crate) struct Psola {
 }
 
 impl Psola {
-    /// Bir tanenin çıkıştaki başı (880), kesildiği yere uzaklığı (343) ve girişteki
-    /// sonu (686) için gereken bekleme.
-    pub const LATENCY: usize = 1920;
+    /// 100 Hz ve üstündeki seste bir tanenin iki yarısına yeter. Daha kalın seste tane, girişin
+    /// bir önceki turundan alınır. Dört konuşmacıda 40 ms'lik beklemeyle aynı sonucu verdi.
+    pub const LATENCY: usize = 960;
 
     pub fn new() -> Self {
         let ring = || vec![0.0; RING].into_boxed_slice();
@@ -158,8 +158,10 @@ impl Psola {
         }
 
         let ready = self.end - Self::LATENCY;
-        while self.next - MAX_HALF < ready as f64 {
-            self.place_grain();
+        // Tane, başlangıcı verilecek bloğa girince yerleşir: kısa periyotlu ses, perdesi daha iyi
+        // bilinene kadar bekler; uzun periyotlu sese gereken pay ise erkenden ayrılmaz.
+        while self.next - self.half(self.estimate_at(self.next)) < ready as f64 {
+            self.place_grain((ready - BLOCK) as f64);
         }
         for (i, (y, air)) in block.iter_mut().zip(air).enumerate() {
             let at = (ready - BLOCK + i) % RING;
@@ -192,9 +194,23 @@ impl Psola {
         }
     }
 
-    fn place_grain(&mut self) {
+    /// Ağız boşluğunun katı. "s", "ş" gibi sesler ağzın önünde oluşur; boğazla birlikte o kadar
+    /// değişmez.
+    fn mouth(&self, voiced: bool) -> f64 {
+        let formant = self.shift().1;
+        (if voiced { formant } else { formant / 2.0 } / 12.0).exp2()
+    }
+
+    /// Tanenin yarı boyu.
+    fn half(&self, e: Estimate) -> f64 {
+        (e.period as f64 / self.mouth(e.voiced)).min(MAX_HALF)
+    }
+
+    /// `sent` öncesi çoktan verildi, oraya yazılmaz.
+    fn place_grain(&mut self, sent: f64) {
         let center = self.next;
-        let Estimate { period, voiced } = self.estimate_at(center);
+        let estimate = self.estimate_at(center);
+        let Estimate { period, voiced } = estimate;
         let period = period as f64;
         let (pitch, formant) = self.shift();
         let plain = pitch == 0.0 && formant == 0.0 && self.manner == Manner::default();
@@ -203,16 +219,22 @@ impl Psola {
             // Adım önceki tanenin periyodudur; ayar değişmemişse `mark` ile `center` çakışır.
             self.mark += ((center - self.mark) / self.period).round() * self.period;
             if !plain || matches!(self.pitch, Pitch::Fixed(_)) {
-                self.align(center, period);
+                self.align(period);
             }
         } else {
             self.mark = center;
         }
         (self.period, self.voiced) = (period, voiced);
 
-        // "s", "ş" gibi sesler ağzın önünde oluşur; boğazla birlikte o kadar değişmez.
-        let formant = (if voiced { formant } else { formant / 2.0 } / 12.0).exp2();
-        let half = (period / formant).min(MAX_HALF);
+        let formant = self.mouth(voiced);
+        let half = self.half(estimate);
+        // Ses kalınlaşınca tane, verilmiş bloğa taşabilir; o zaman sol yanı daralır.
+        let left = half.min(center - sent).max(1.0);
+        // Girişin henüz gelmemiş yerinden okunmaz; gerekirse bir önceki turdan alınır.
+        let limit = self.end as f64 - half * formant - 3.0;
+        while self.mark > limit {
+            self.mark -= period;
+        }
         let mut gain = 1.0;
         let mut drift = 0.0;
         if voiced {
@@ -230,13 +252,12 @@ impl Psola {
         } else {
             1.0
         };
-        // Girişin henüz gelmemiş yerinden okunmaz.
-        let breath = (self.mark + drift).min(center + LONGEST as f64 / 2.0);
-        let first = (center - half).ceil() as usize;
+        let breath = (self.mark + drift).min(limit);
+        let first = (center - left).ceil() as usize;
         let last = (center + half).floor() as usize;
         for at in first..=last {
             let d = at as f64 - center;
-            let window = (0.5 + 0.5 * (PI * d / half).cos()) as f32;
+            let window = (0.5 + 0.5 * (PI * d / if d < 0.0 { left } else { half }).cos()) as f32;
             self.output[at % RING] += gain * window * self.read(self.mark + d * formant);
             self.weight[at % RING] += window;
             if voiced {
@@ -267,10 +288,9 @@ impl Psola {
 
     /// Kesme yerini ses tellerinin kapandığı ana yaklaştırır: tanenin ortası orada olunca sesin
     /// gücü pencerede kaybolmaz, perde çok yükselse de ses çatallanmaz.
-    fn align(&mut self, center: f64, period: f64) {
+    fn align(&mut self, period: f64) {
         let reach = if self.voiced { 0.15 } else { 0.5 } * period;
-        let limit = center + LONGEST as f64 / 2.0;
-        let (from, to) = (self.mark - reach, (self.mark + reach).min(limit));
+        let (from, to) = (self.mark - reach, (self.mark + reach).min((self.end - NEAR - 1) as f64));
         let (from, to) = (from.ceil() as usize, to.floor() as usize);
         let best = (from..=to).max_by(|a, b| self.power[a % RING].total_cmp(&self.power[b % RING]));
         if let Some(best) = best {
@@ -451,6 +471,26 @@ mod tests {
         let y = run(Pitch::Shift(0.0), 0.0, &x);
         let same = similarity(&x[9600..40_000], &y[9600 + Psola::LATENCY..][..30_400]);
         assert!(same > 0.95, "benzerlik {same}");
+    }
+
+    /// Beklemeye sığmayan uzun taneler ne boşluk bırakır ne de dalgayı bozar.
+    #[test]
+    fn the_deepest_voices_stay_whole() {
+        for f0 in [72.0, 80.0, 93.0, 105.0] {
+            let x = voice(f0, 800.0, 1.0);
+            let y = run(Pitch::Shift(0.0), 0.0, &x);
+            let same = similarity(&x[9600..40_000], &y[9600 + Psola::LATENCY..][..30_400]);
+            assert!(same > 0.95, "{f0} Hz: benzerlik {same}");
+            for (st, formant) in [(-4.0, -5.0), (-4.0, 0.0), (5.0, -5.0), (7.0, 3.0)] {
+                let y = run(Pitch::Shift(st), formant, &x);
+                let parts = y[9600..].as_chunks::<1920>().0;
+                let (low, high) = parts
+                    .iter()
+                    .map(|p| rms(p))
+                    .fold((1f32, 0f32), |(l, h), v| (l.min(v), h.max(v)));
+                assert!(low > 0.5 * high, "{f0} Hz {st} {formant}: {low} {high}");
+            }
+        }
     }
 
     #[test]

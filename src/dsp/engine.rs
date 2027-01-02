@@ -47,7 +47,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// 50 ms. Hiçbir ayar bunu değiştirmez.
+    /// 30 ms. Hiçbir ayar bunu değiştirmez.
     pub const LATENCY: usize = Denoise::LATENCY + Psola::LATENCY;
 
     /// Motoru, sesi işleyecek iş parçacığında kur. Gürültü kütüphanesinin hazırlığı iş
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn switched_off_is_your_own_voice() {
-        assert_eq!(Engine::LATENCY, 2400);
+        assert_eq!(Engine::LATENCY, 1440);
         let x = voice(140.0, 900.0, 1.0);
         let off = Params { enabled: false, ..Params::from_preset(&PRESETS[3], true) };
         let y = run(off, &x);
@@ -152,7 +152,7 @@ mod tests {
         for denoise in [false, true] {
             let y = run(Params { denoise, ..PLAIN }, &x);
             let score = |lag: usize| similarity(&x[30_000..50_000], &y[30_000 + lag..][..20_000]);
-            let best = (2000..2800).max_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap();
+            let best = (1000..1900).max_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap();
             assert!(best.abs_diff(Engine::LATENCY) <= 48, "gürültü azaltma {denoise}: {best}");
         }
     }

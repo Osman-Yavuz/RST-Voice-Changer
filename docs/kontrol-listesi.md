@@ -48,12 +48,12 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 ## Gerçek aygıtta denenmedi
 
-Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, sesin VB-CABLE'dan geçmesi, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. 80 ms hedefi tutmuyor.
+Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, sesin VB-CABLE'dan geçmesi, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm 0.1.0 ile, bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. Motorun payı o zamandan beri 50 ms'den 30 ms'ye indi; aynı aygıtlarda 92 ms beklenir, yeniden ölçülmedi. 80 ms hedefi tutmuyor.
 
 ## Rapordan ayrıldığımız yerler
 
 - **İmzalı güncelleme bildirimi:** gerekmez. Program kendisi dosya indirmez ve kurmaz; yeni sürümü söyler, kullanıcı GitHub'dan indirir.
-- **5-10 ms'lik bloklar gecikmeyi çözer:** tek başına çözmez. Blok zaten 10 ms. En büyük pay motorun 50 ms'sidir, çünkü kalın sesin perdesini bulmak o kadar ses ister. Sonra çıkış (yaklaşık 32 ms) ve bekletme (15 ms) gelir.
+- **5-10 ms'lik bloklar gecikmeyi çözer:** tek başına çözmez. Blok zaten 10 ms. Motorun payı 30 ms'dir: 10 ms gürültü azaltma, 20 ms perde. Daha azı kalın sesi bozar. Çıkış yaklaşık 32 ms, bekletme 15 ms tutar.
 - **Beş ayrı pakete bölmek:** gerekmez. Ses işleme, aygıt ve pencere zaten ayrı klasörlerdedir.
 - **Ayrı gürültü kapısı:** şimdilik yok. Gürültü azaltma var ve kapatılabiliyor; kapı hece yutabilir.
 - **"RST sanal mikrofonu":** böyle bir aygıt olmayacak. Discord'da görünen ad "CABLE Output"tur ve program bunu yazar.
