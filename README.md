@@ -1,70 +1,81 @@
 # RST-Voice-Changer
 
-Discord'da ve oyunlarda sesini canlı olarak değiştiren, ücretsiz ve açık kaynaklı masaüstü programı. Şimdilik Windows için; Linux ve macOS sürümleri planlanıyor.
+**English** | [Türkçe](README.tr.md) | [Website](https://osman-yavuz.github.io/RST-Voice-Changer/)
+
+A free, open source, real-time voice changer for Discord and games. Written in Rust, for Windows 10 and 11. Linux and macOS versions are planned.
 
 <p align="center">
-  <a href="https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe"><img src="docs/indir.svg" alt="Windows için indir (kurulum programı)" width="420"></a>
+  <a href="https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe"><img src="docs/download.svg" alt="Download for Windows (setup program)" width="420"></a>
 </p>
 
-![RST-Voice-Changer penceresi: ses menüsü açık, sağda konuştukça ağzı açılan Kız](docs/ekran.png)
+![RST-Voice-Changer window: the Girl voice is selected and its cartoon face moves its mouth as you speak](docs/screen.png)
 
-## Neler yapar
+## What it does
 
-- On yedi hazır ses: Kız, Çocuk, Kalın, İnce, Dev, Sincap, Robot, Telsiz, Mağara, Canavar, Uzaylı, Hayalet, Koro, Su altı, Megafon, Dağ ve Dede.
-- Kız ve Çocuk sesleri konuşanın perdesini dinler ve ona göre ayarlanır; kalın sesli de ince sesli de aynı yere gelir.
-- Her seste perde ve karakteri, ayrıca yalnızca o sese özel üç ayarı değiştirirsin: Megafon'da yankılanma, yankı arası ve bozulma gibi.
-- Arka plan gürültüsünü azaltır.
-- "Kendimi duy" ile sesini kulaklığında dinlersin.
-- Susturma ve efekti kapatma için kısayol belirlersin; oyun öndeyken de çalışır.
-- Türkçe ve İngilizce.
+- **17 voices:** Girl, Child, Deep, High, Giant, Chipmunk, Robot, Radio, Cave, Monster, Alien, Ghost, Choir, Underwater, Megaphone, Mountain and Grandpa.
+- **Girl and Child adapt to you.** They listen to the pitch of your voice, so deep and high voices both end up in the right place.
+- **Settings for every voice:** pitch, character and three settings of its own, such as echo and distortion for Megaphone.
+- **Microphone tab (since 0.3.0):** noise and room echo reduction, up to 30 dB of boost, steady level, a ten-band equalizer and eight ready-made settings. It also works without an effect.
+- **Speakers tab (since 0.3.0):** an equalizer for everything your PC plays, 22 ready-made settings, 23 environments, bass, clearer speech, night mode, surround and karaoke.
+- **Hear myself** plays your changed voice in your headphones.
+- **Shortcuts** for mute and effect on/off work while your game is in front.
+- The interface is in English and Turkish.
 
-Başka bir kişinin sesini taklit etmez, ses kopyalamaz. Sesi sabit hesaplarla değiştirir; yalnızca gürültü azaltmada küçük bir hazır sinir ağı kullanılır.
+| Microphone | Speakers |
+| --- | --- |
+| ![Microphone tab: ten-band equalizer and clean-up sliders](docs/microphone.png) | ![Speakers tab: equalizer, ready-made settings, environments and karaoke](docs/speakers.png) |
 
-## Kurulum
+It does not clone or imitate real people. Your voice is changed with fixed calculations; only the noise reduction uses a small ready-made neural network, and it runs on your PC.
 
-1. Yukarıdaki düğmeyle [kurulum programını](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe) indir ve aç.
-2. Windows "Kişisel bilgisayarınızı korudu" derse nedeni programın imzasız olmasıdır. Dosyayı bu sayfadan indirdiysen "Ek bilgi", sonra "Yine de çalıştır" de. Emin değilsen önce [dosyayı doğrula](SECURITY.md#dosyayı-doğrulama).
-3. "VB-CABLE'ı da kur" kutusunu işaretli bırak. Kurulumun sonunda VB-CABLE'ın penceresi açılır, Windows yönetici izni ister. "Install Driver" düğmesine bas, bitince pencereyi kapat.
+## Install
 
-VB-CABLE, sesini Discord'a ve oyunlara taşıyan sanal ses kablosudur. Bizim programımız değildir: [VB-Audio](https://www.vb-cable.com) yapar, kaynak kodu kapalıdır ve bağışla desteklenir. Beğenirsen sitesinden destek olabilirsin.
+1. Download [the setup program](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe) and open it.
+2. If Windows says "Windows protected your PC", that is because the program is not code signed yet. If you downloaded it from this page, choose "More info", then "Run anyway". If you are not sure, [check the file first](#check-your-download).
+3. Leave "Install VB-CABLE too" ticked. At the end the VB-CABLE window opens and Windows asks for administrator permission. Press "Install Driver", then close that window.
 
-Kurulumsuz kullanmak istersen [zip dosyasını](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-windows-x64.zip) indir, bir klasöre çıkar ve `RST-Voice-Changer.exe` dosyasını aç. VB-CABLE'ı o zaman [sitesinden](https://www.vb-cable.com) kendin kurarsın.
+VB-CABLE is the virtual audio cable that carries your voice to Discord and games. It is not our program: [VB-Audio](https://www.vb-cable.com) makes it and it is closed source. VB-CABLE is a donationware, all participations are welcome.
 
-## Nasıl kullanılır
+To run without installing, download the [zip file](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-windows-x64.zip), extract it and open `RST-Voice-Changer.exe`. In that case install VB-CABLE yourself from [its website](https://www.vb-cable.com).
 
-1. Programda mikrofonunu seç. Çıkış kendiliğinden "CABLE Input" olur.
-2. Discord'da ya da oyunda mikrofon olarak "CABLE Output" aygıtını seç. Listede yoksa Discord'u kapatıp aç; yine görünmezse ya da ses gitmezse bilgisayarı yeniden başlat.
-3. Sesini seç ve konuş.
+## Use it in Discord, games and OBS
 
-Program kapalıyken karşı taraf seni duymaz; kapatınca Discord'da kendi mikrofonunu yeniden seç.
+1. Choose your microphone in the program. The output becomes "CABLE Input" by itself.
+2. In Discord, your game or OBS, choose **CABLE Output** as the microphone. If it is not in the list, close and reopen that program; if that does not help, restart the computer.
+3. Pick a voice and talk.
 
-VB-CABLE kurulunca bilgisayarın sesi kesilirse Windows çıkışı kabloya çevirmiştir. Saatin yanındaki hoparlör simgesinden kendi hoparlörünü ya da kulaklığını yeniden seç.
+While the program is closed, others cannot hear you through CABLE Output. Choose your own microphone again in Discord.
 
-## Güncelleme ve kaldırma
+If your PC goes silent after installing VB-CABLE, Windows has switched its output to the cable. Choose your speakers or headphones again from the speaker icon next to the clock.
 
-Yeni sürüm çıkınca program haber verir; kendisi hiçbir şey indirmez. Yeni kurulum dosyasını indirip aç, ayarların kalır.
+## Why you can trust it
 
-Kaldırmak için Windows Ayarlar > Uygulamalar bölümünü kullan. Ayarlarının ve VB-CABLE'ın da silinip silinmeyeceği ayrıca sorulur.
+- **Your voice stays on your computer.** It is never recorded and never sent anywhere.
+- **One network connection.** At start it asks GitHub whether there is a new version. You can turn that off. All of it is in [`src/update.rs`](src/update.rs).
+- **No account, no ads, no telemetry.**
+- **Built in public.** GitHub builds the release files from the code in this repository and adds a signed record of their origin.
 
-## Neden güvenebilirsin
+### Check your download
 
-- **Ses bilgisayarından çıkmaz:** Kaydedilmez, hiçbir yere gönderilmez.
-- **Tek ağ bağlantısı:** Açılışta GitHub'a yeni sürüm olup olmadığı sorulur, ayarlardan kapatabilirsin. Bu kısmın tamamı [`src/update.rs`](src/update.rs).
-- **Hesap, reklam ve telemetri yok.**
-- **Kaynak kodu açık:** Yayın dosyalarını GitHub, bu depodaki koddan derler ve kökenini kanıtlayan bir belge ekler.
+With [GitHub CLI](https://cli.github.com):
 
-## In English
+```powershell
+gh attestation verify RST-Voice-Changer-Kurulum-x64.exe -R Osman-Yavuz/RST-Voice-Changer
+```
 
-RST-Voice-Changer is a free, open source, real-time voice changer for Windows 10 and 11, written in Rust. The interface is in English and Turkish.
+If this fails, do not run the file. Do not turn off your antivirus. The only official download is this repository.
 
-[Download the setup](https://github.com/Osman-Yavuz/RST-Voice-Changer/releases/latest/download/RST-Voice-Changer-Kurulum-x64.exe), leave "Install VB-CABLE too" ticked, press "Install Driver" in the VB-CABLE window and close it. Then choose "CABLE Output" as your microphone in Discord or your game. If it is not listed, restart the computer.
+## Questions
 
-The program is not code signed yet, so Windows may warn about an unknown publisher. Your voice is never recorded or sent anywhere. Your changed voice reaches other apps through [VB-CABLE](https://www.vb-cable.com) by VB-Audio. VB-CABLE is a donationware, all participations are welcome.
+**Does it work in my game?** It works with programs that let you choose a microphone, and it does not touch the game itself. We have not tested every game or anti-cheat.
 
-## Güvenlik
+**How much delay does it add?** The program shows its own estimate under the voice settings. It depends on your sound devices and on the voice; Girl and Child need more time than the others.
 
-Açık bildirme yolu ve resmi indirme yeri: [SECURITY.md](SECURITY.md)
+**What does the Speakers tab change on my PC?** It is off until you turn it on. While it is on, the default Windows output temporarily moves to an output you are not using, such as your monitor, and goes back when you turn it off. Without such an output it cannot work. It delays the sound by about 50 ms.
 
-## Lisans
+**How do I update or uninstall?** The program tells you about new versions but never downloads anything by itself. Open the new setup file; your settings stay. To uninstall, use Windows Settings > Apps.
 
-[MIT](LICENSE). Kullanılan kütüphaneler: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
+## Security and licence
+
+Report a vulnerability privately through [this form](https://github.com/Osman-Yavuz/RST-Voice-Changer/security/advisories/new). Details: [SECURITY.md](SECURITY.md) (Turkish).
+
+[MIT](LICENSE). Third-party libraries: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)

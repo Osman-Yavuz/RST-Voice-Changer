@@ -38,7 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir paket tasinabilir
-          cp target/release/RST-Voice-Changer.exe LICENSE THIRD-PARTY-LICENSES.md README.md tasinabilir
+          cp target/release/RST-Voice-Changer.exe LICENSE THIRD-PARTY-LICENSES.md README.md README.tr.md tasinabilir
           (cd tasinabilir && 7z a -tzip ../paket/RST-Voice-Changer-windows-x64.zip . > /dev/null)
           cp target/kurulum/RST-Voice-Changer-Kurulum-x64.exe paket
           gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > paket/RST-Voice-Changer.spdx.json
