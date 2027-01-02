@@ -54,10 +54,11 @@ Paketin içindeki `readme.txt` başka bir kurulumun içine koymak için yazarın
 
 ## Kullanıcı ne görür
 
-Pencere bir karakter seçme ekranıdır: her sesin bir yüzü ve bir rengi vardır.
+Pencere üç sekmedir: **Efektler**, **Mikrofon** ve **Hoparlör**. Efektler bir karakter seçme
+ekranıdır: her sesin bir yüzü ve bir rengi vardır.
 
 ```
- Mikrofon [ Realtek v ]  Çıkış [ CABLE Input v ]  [x] Gürültüyü azalt  [ ] Kendimi duy
+ (Efektler)  Mikrofon  Hoparlör                                    [ ] Kendimi duy  [çark]
 
  [ Dev                 v ]                      ^         ^
  Sesin değişiyor                              (  o     o   )
@@ -70,6 +71,33 @@ Pencere bir karakter seçme ekranıdır: her sesin bir yüzü ve bir rengi vard�
  [ Sustur ]  [ Efekti kapat ]
  Discord'da mikrofon olarak CABLE Output'u seç.
 ```
+
+Mikrofon ve Hoparlör aynı düzeni paylaşır: solda durum, aygıtlar ve hazır ayarlar; sağda on
+bantlı ekolayzır; altta öbek öbek sürgüler. Ekolayzırın arkasından o sekmenin karakteri bakar.
+
+- **Mikrofon** karşı tarafa giden sesi düzeltir ve efektten bağımsız çalışır; "Kendi sesin" seçiliyken
+  ya da efekt kapalıyken de. Sıra: temizlik, ekolayzır ve ton, düzey, ardından ses efekti. Ayarlar:
+  `src/dsp/microphone.rs`.
+- **Hoparlör** bilgisayarın çaldığı bütün sese uygulanır, mikrofona dokunmaz. Kapalı gelir. Ayarlar:
+  `src/dsp/speaker.rs`.
+
+### Hoparlör ayarları nasıl çalışır
+
+Sürücü ve yönetici izni olmadan bütün sesi işlemenin yolu, sesi önce kimsenin dinlemediği bir
+çıkışa göndermektir. Program Windows'un varsayılan çıkışını geçici olarak boş bir çıkışa
+(genellikle monitörün ses çıkışı) alır, oradaki sesi Windows'un kendi yoluyla (WASAPI loopback)
+yakalar, işler ve asıl hoparlöre verir.
+
+- Varsayılan çıkışı değiştirmek için belgelenmiş bir Windows arayüzü yoktur; ses çıkışı değiştiren
+  öteki programların da kullandığı `IPolicyConfig` çağrılır (`src/endpoint.rs`).
+- Değiştirmeden **önce** eski çıkış ve ses düzeyi diske yazılır. Kapatınca, program kapanınca, zorla
+  kapatılınca (bekleyen ikinci kopya) ve elektrik kesilince (sonraki oturum açılışı) geri alınır.
+  Kayıt yazılamıyorsa çıkış hiç değiştirilmez.
+- Görüşmeler için seçilmiş çıkışa dokunulmaz. Kullanıcı kendisi başka bir hoparlör seçerse program
+  çekilir.
+- Boş çıkış yalnızca monitör ya da dijital çıkışsa kendiliğinden seçilir. Yoksa kullanıcıya söylenir;
+  VB-CABLE bu iş için kullanılmaz, çünkü oradaki ses karşı tarafa gider.
+- Bedeli, bilgisayarın sesinin yaklaşık 50 ms gecikmesidir. Pencere bunu açmadan önce yazar.
 
 Görünüşün kuralları:
 
@@ -93,8 +121,8 @@ Görünüşün kuralları:
   gitmiyorken uyur.
 - Pencere ilk açıldığında 2,6 saniyelik hafif bir melodi çalar. Ses dosyası yoktur, notalar
   `src/signal.rs` içinde hesaplanır. Simgeyle gizli başlarken çalmaz.
-- Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `help.rs` yardım, `ear.rs` mikrofon
-  seviyesi, `faces.rs` karakterler, `theme.rs` renkler, `app.rs` ses, simge ve dosyayla bağ).
+- Kod: `src/ui/` (`mod.rs` pencere, `settings.rs` ayarlar, `help.rs` yardım, `microphone.rs` ve
+  `speaker.rs` öteki iki sekme, `board.rs` onların ekolayzırı ve sürgüleri, `ear.rs` mikrofon seviyesi, `faces.rs` karakterler, `theme.rs` renkler, `app.rs` ses, simge ve dosyayla bağ).
 
 Ayarlar çark düğmesiyle açılır ve beş bölümdür:
 
@@ -131,6 +159,7 @@ açılırsa hiçbir ayar yazılmaz.
 | Tek ağ bağlantısı: GitHub'a son sürüm sorusu, açılışta ve "Şimdi bak" denince. Açılıştaki kapatılabilir. | Tek dosya, `src/update.rs` |
 | Programımız yönetici yetkisi istemez; hizmeti ve zamanlanmış görevi yoktur. Kurulan tek sürücü VB-CABLE'dır, kurulumda sorulur. | Manifest ve kurulum testi |
 | Mikrofon yalnızca program açıkken ve susturulmamışken kullanılır. Saatin yanındaki simgede ve pencerede görünür, ikisinden de susturulur. | Windows'un mikrofon göstergesi |
+| Windows'un ses çıkışı yalnızca Hoparlör ayarları açıkken değişir ve her kapanışta geri döner. | `src/audio/route.rs` testleri |
 | DLL yalnızca System32'den yüklenir. | `tests/dll.rs` |
 | Ayar dosyası sınırlı boyutta okunur, bağlantı izlenmeden yazılır. | Testler |
 | Ses işleme yalnızca Rust; C/C++ ses kütüphanesi yok. | `Cargo.lock` |
@@ -158,12 +187,15 @@ EasyPeek'in denenmiş yapısı alınır (Inno Setup, sabit sürüm ve özetle):
 
 ## Yapı
 
-Mikrofon → gürültü azaltma → perde ve karakter → efekt → sınırlayıcı → kablo
+Mikrofon → kesme ve temizlik → gürültü azaltma → ekolayzır, ton ve düzey → perde ve karakter → efekt → sınırlayıcı → kablo
+
+Boş çıkış → yakalama → hoparlör ayarları → sınırlayıcı → asıl hoparlör
 
 | Dosya | Görevi |
 | --- | --- |
 | `src/dsp/` | Ses işleme. İşletim sistemini bilmez, dosyayla test edilir. |
 | `src/audio.rs` | Aygıtlar ve ses akışı |
+| `src/audio/route.rs`, `src/endpoint.rs` | Hoparlör yolu, Windows'un ses çıkışı ve geri alma kaydı |
 | `src/presets.rs` | Hazır sesler ve sese özel ayarların adları, yalnızca sayılar |
 | `src/config.rs`, `src/update.rs`, `src/win.rs`, `src/icon.rs`, `src/ui/` | EasyPeek'teki görevler |
 

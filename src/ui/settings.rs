@@ -489,9 +489,12 @@ impl Program {
             ui,
             t(
                 "Bir ayar dosyası ve yalnızca sen istersen Windows başlangıç \
-                 kaydı. Sesin hiçbir yere yazılmaz.",
+                 kaydı. Hoparlör ayarları açıkken, ses çıkışını geri almak \
+                 için bir kayıt daha. Sesin hiçbir yere yazılmaz.",
                 "One settings file and, only if you ask for it, a Windows \
-                 startup entry. Your voice is never written anywhere.",
+                 startup entry. While speaker settings are on, one more record \
+                 used to restore your sound output. Your voice is never written \
+                 anywhere.",
             ),
         );
         self.ask(

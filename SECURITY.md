@@ -18,6 +18,7 @@ Doğrulama geçmezse dosyayı çalıştırma, sil ve bildir. Antivirüsünü kap
 
 - Seçtiğin mikrofonu dinler, sesi bilgisayarında değiştirir ve seçtiğin çıkışa verir. Sesi kaydetmez, hiçbir yere göndermez. Susturunca mikrofonu bırakır.
 - Yalnızca senin belirlediğin iki kısayolu Windows'a kaydettirir; öteki tuşları görmez.
+- Hoparlör ayarlarını açarsan Windows'un ses çıkışını geçici olarak boş bir çıkışa alır ve bilgisayarın çaldığı sesi oradan işleyip hoparlörüne verir. Kapatınca ya da program kapanınca, zorla kapatılsa da, eski çıkışı geri getirir. Bu sesi de kaydetmez ve göndermez. Kapalı gelir.
 - Ayarlarını `%APPDATA%\RST-Voice-Changer` klasörüne yazar (programın yanında `rst-voice-changer.toml` varsa oraya). İstersen Windows başlangıcına kendini ekler.
 - Açılışta GitHub'a son sürümü sorar; ayarlardan kapatılır. Güncellemeyi kendisi indirmez.
 - Yönetici yetkisi istemez. Yönetici iznini yalnızca kurulumdaki VB-CABLE adımı, VB-Audio'nun kendi kurulumu için ister.

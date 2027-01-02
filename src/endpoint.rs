@@ -6,10 +6,12 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eMultimedia, eRender,
+    DigitalAudioDisplayDevice, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+    PKEY_AudioEndpoint_FormFactor, SPDIF, UnknownDigitalPassthrough, eConsole, eMultimedia,
+    eRender,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ,
 };
 use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR};
 
@@ -58,6 +60,21 @@ impl Endpoints {
         let id = HSTRING::from(id.strip_prefix(HOST)?);
         // GÜVENLİK: metin çağrı boyunca yaşar.
         unsafe { self.all.GetDevice(&id).ok() }
+    }
+
+    /// Monitör ya da dijital çıkış mı. `cpal` bunu söylemez: ekran kartının çıkışını da
+    /// "dahili" gösterir.
+    pub fn digital(&self, id: &str) -> bool {
+        let form = || {
+            // GÜVENLİK: yalnızca değer okunur; dönen nesneler kendilerini bırakır.
+            let value = unsafe {
+                let store = self.get(id)?.OpenPropertyStore(STGM_READ).ok()?;
+                store.GetValue(&PKEY_AudioEndpoint_FormFactor).ok()?
+            };
+            u32::try_from(&value).ok()
+        };
+        let all = [DigitalAudioDisplayDevice, SPDIF, UnknownDigitalPassthrough];
+        form().is_some_and(|f| all.iter().any(|d| d.0 as u32 == f))
     }
 
     /// Windows'un sesleri gönderdiği çıkış.

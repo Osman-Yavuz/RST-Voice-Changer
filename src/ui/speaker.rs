@@ -328,12 +328,12 @@ impl Screen {
                     t(
                         "Açınca Windows'un ses çıkışı geçici olarak boşta duran bir çıkış olur. \
                          Program sesi oradan alır, işler ve hoparlörüne verir. Kapatınca ya da \
-                         program kapanınca eski hâline döner. Bilgisayarın sesi yaklaşık 60 ms \
+                         program kapanınca eski hâline döner. Bilgisayarın sesi yaklaşık 50 ms \
                          gecikir.",
                         "While this is on, Windows sends sound to an output you don't use. The \
                          program takes it from there, changes it and plays it on your speakers. \
                          Everything goes back when you turn it off or close the program. All PC \
-                         sound is delayed by about 60 ms.",
+                         sound is delayed by about 50 ms.",
                     )
                     .into(),
                 );
@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn it_says_what_will_change_before_it_is_turned_on() {
         let mut h = open(SpeakerState::Off);
-        h.get_by_label_contains("60 ms gecikir");
+        h.get_by_label_contains("50 ms gecikir");
         click(&mut h, "Aç");
         assert!(h.state().speaker_setup.on);
     }

@@ -1,6 +1,6 @@
 # Kontrol listesi
 
-Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle karşılaştırıldı. "Var" yalnızca kodda görülen ve testi olan şeyler için yazıldı; gerçek aygıtta denenmeyenler ayrıca belirtildi.
+Tarih: 2 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle karşılaştırıldı. "Var" yalnızca kodda görülen ve testi olan şeyler için yazıldı; gerçek aygıtta denenmeyenler ayrıca belirtildi.
 
 ## Var
 
@@ -19,7 +19,10 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 | Adı değiştirilmiş VB-CABLE tanınır | `src/audio/devices.rs` |
 | Gecikmenin olağan, p95 ve en yüksek değeri; deneme aracı çıkışta yazar | `src/audio/shared.rs`, `examples/canli.rs` |
 | Ses yolunda bellek ayrılmaz | `tests/ayirma.rs` |
-| `unsafe` iki dosyada, yalnızca Windows çağrılarında | `src/win.rs`, `src/update.rs` |
+| Mikrofon ayarları: kesme, kapı, yankı ve vızıltı azaltma, ekolayzır, ton, düzey; efektten bağımsız çalışır | `src/dsp/microphone.rs`, `engine.rs` |
+| Hoparlör ayarları: ekolayzır, bas, konuşma, gece, genişlik, ortam, özel efekt, karaoke | `src/dsp/speaker.rs` |
+| Windows'un ses çıkışı değişmeden önce geri alma kaydı yazılır; 2 Ocak 2027'de gerçek bilgisayarda açma, kapatma ve zorla kapatmayla denendi, çıkış her seferinde geri döndü. Programın hesabıyla 44 ms gecikme | `src/audio/route.rs`, `examples/hoparlor.rs` |
+| `unsafe` üç dosyada, yalnızca Windows çağrılarında | `src/win.rs`, `src/endpoint.rs`, `src/update.rs` |
 | Ses diske yazılmaz. Tek ağ bağlantısı GitHub'a son sürüm sorusudur, kapatılabilir | `src/update.rs`; dosyaya yalnızca `src/config.rs` yazar |
 | Ayarların saklanması; dosya sınırlı boyutta ve denetlenerek okunur, 500 rastgele bozulmuş dosya programı düşürmez | `src/config.rs` |
 | Mikrofonun seviyesi, kırpılma ve "duyulmuyor" uyarıları | `src/ui/ear.rs` |
@@ -48,14 +51,14 @@ Tarih: 1 Ocak 2027. Dışarıdan gelen bir gereksinim raporu, kod ve testlerle k
 
 ## Gerçek aygıtta denenmedi
 
-Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, sesin VB-CABLE'dan geçmesi, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, saatler süren kullanım. Tek gerçek ölçüm 0.1.0 ile, bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. Motorun payı o zamandan beri 50 ms'den 30 ms'ye indi; aynı aygıtlarda 92 ms beklenir, yeniden ölçülmedi. 80 ms hedefi tutmuyor.
+Susturma, bilgisayarı yeniden başlatınca kendiliğinden açılma, Windows 10 görünümü, sesin VB-CABLE'dan geçmesi, Discord, OBS, oyun, öteki yedi sesin canlı hâli, mikrofonu çıkarıp takma, Bluetooth, uyku ve uyanma, hoparlör ayarları açıkken kulaklık takma ve elektrik kesilmesi, saatler süren kullanım. Tek gerçek ölçüm 0.1.0 ile, bir mikrofonla bir dakikadan uzun süren denemedir: programın kendi hesabıyla 112 ms. Motorun payı o zamandan beri 50 ms'den 30 ms'ye indi; aynı aygıtlarda 92 ms beklenir, yeniden ölçülmedi. 80 ms hedefi tutmuyor.
 
 ## Rapordan ayrıldığımız yerler
 
 - **İmzalı güncelleme bildirimi:** gerekmez. Program kendisi dosya indirmez ve kurmaz; yeni sürümü söyler, kullanıcı GitHub'dan indirir.
 - **5-10 ms'lik bloklar gecikmeyi çözer:** tek başına çözmez. Blok zaten 10 ms. Motorun payı 30 ms'dir: 10 ms gürültü azaltma, 20 ms perde. Daha azı kalın sesi bozar. Çıkış yaklaşık 32 ms, bekletme 15 ms tutar.
 - **Beş ayrı pakete bölmek:** gerekmez. Ses işleme, aygıt ve pencere zaten ayrı klasörlerdedir.
-- **Ayrı gürültü kapısı:** şimdilik yok. Gürültü azaltma var ve kapatılabiliyor; kapı hece yutabilir.
+- **Ayrı gürültü kapısı:** var ama kapalı gelir ("Sessizken kapat"), çünkü hece yutabilir. Sözün başı yutuluyorsa azaltılması gerektiği yanında yazar.
 - **"RST sanal mikrofonu":** böyle bir aygıt olmayacak. Discord'da görünen ad "CABLE Output"tur ve program bunu yazar.
 - **GitHub'ın iş akışı kilit dosyası:** şimdilik gerekmez. SHA sabitlemeye göre kazancı, eylemlerin içeriden çağırdığı eylemleri de kilitlemesi. Kullandığımız eylemlerin hiçbiri başka eylem çağırmıyor (1 Ocak 2027'de bakıldı). Eylem eklenirse yeniden bakılmalı.
 - **`cargo audit`:** ayrıca gerekmez, `cargo-deny` aynı açık listesine bakar.

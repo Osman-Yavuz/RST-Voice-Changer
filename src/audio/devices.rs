@@ -1,7 +1,7 @@
 //! Hangi mikrofonun ve hangi çıkışın kullanılacağı.
 
+use crate::endpoint::Endpoints;
 use crate::lang::{say, t};
-use cpal::InterfaceType;
 use cpal::traits::{DeviceTrait, HostTrait};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +113,7 @@ impl Problem {
 }
 
 pub fn list() -> Result<Vec<Device>, Problem> {
+    let windows = Endpoints::new();
     let host = cpal::default_host();
     let id = |d: cpal::Device| d.id().ok();
     let microphone = host.default_input_device().and_then(id);
@@ -126,10 +127,7 @@ pub fn list() -> Result<Vec<Device>, Problem> {
             Some(Device {
                 default: Some(&id) == if input { microphone.as_ref() } else { speaker.as_ref() },
                 cable: is_cable(about.name(), about.driver().unwrap_or_default()),
-                digital: matches!(
-                    about.interface_type(),
-                    InterfaceType::Hdmi | InterfaceType::DisplayPort | InterfaceType::Spdif
-                ),
+                digital: !input && windows.as_ref().is_some_and(|w| w.digital(&id.to_string())),
                 name: about.name().into(),
                 id: id.to_string(),
                 input,
