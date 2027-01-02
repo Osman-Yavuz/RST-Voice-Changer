@@ -217,7 +217,7 @@ mod tests {
     use egui_kittest::kittest::Queryable;
 
     fn device(name: &str, input: bool, cable: bool) -> Device {
-        Device { id: name.into(), name: name.into(), input, default: true, cable }
+        Device { id: name.into(), name: name.into(), input, default: true, cable, digital: false }
     }
 
     fn first(state: State, cable: bool) -> Screen {

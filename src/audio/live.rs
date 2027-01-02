@@ -5,6 +5,7 @@ use super::devices::{Device, Problem, Setup, pick, pick_monitor};
 use super::shared::{Delays, Meters, Shared};
 use super::stream::System;
 use crate::dsp::engine::Params;
+use crate::dsp::microphone::MicTune;
 use crate::lang::t;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -48,6 +49,10 @@ pub struct Alarm {
 }
 
 impl Alarm {
+    pub(super) fn new(events: Sender<Event>, number: u32) -> Self {
+        Alarm { events, number }
+    }
+
     /// Kimsenin duymadığı alarm.
     pub(super) fn unheard() -> Self {
         Alarm { events: channel().0, number: 0 }
@@ -114,20 +119,20 @@ struct Listening {
 }
 
 /// Bir aygıtın hâlâ çalışıp çalışmadığı.
-struct Pulse {
+pub(super) struct Pulse {
     calls: u32,
     at: Duration,
     /// Açıldığından beri hiç çağırdı mı.
-    started: bool,
+    pub(super) started: bool,
 }
 
 impl Pulse {
-    fn new(calls: u32, now: Duration) -> Self {
+    pub(super) fn new(calls: u32, now: Duration) -> Self {
         Pulse { calls, at: now, started: false }
     }
 
     /// Ses durduysa `true`.
-    fn stopped(&mut self, calls: u32, now: Duration) -> bool {
+    pub(super) fn stopped(&mut self, calls: u32, now: Duration) -> bool {
         if calls != self.calls {
             *self = Pulse { calls, at: now, started: true };
         }
@@ -137,7 +142,7 @@ impl Pulse {
 
 /// `cpal`, tarama sırasında bir aygıt kaybolursa hata dönmek yerine çökebiliyor. Çökme
 /// yöneticiyi bitirmesin, sıradan bir hata gibi yeniden denensin.
-fn guard<T>(f: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
+pub(super) fn guard<T>(f: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
         Err(Problem::Failed(
             t("ses sürücüsü yanıt vermedi", "the audio driver did not respond").into(),
@@ -282,7 +287,7 @@ impl<B: Backend> Manager<B> {
         let Some(open) = &mut self.open else { return };
         let wanted = all
             .filter(|_| self.setup.monitor)
-            .and_then(pick_monitor)
+            .and_then(|all| pick_monitor(all, &self.setup))
             // Aynı aygıtta ses iki kez duyulurdu.
             .filter(|d| d.id != open.output.id);
         if wanted.map(|d| &d.id) != open.monitor.as_ref().map(|m| &m.device.id) {
@@ -346,8 +351,10 @@ pub struct Live {
 
 impl Live {
     /// Hemen döner; aygıtlar arka planda açılır.
-    pub fn start(setup: Setup, params: Params) -> Live {
-        Self::with(System, setup, params)
+    pub fn start(setup: Setup, params: Params, microphone: &MicTune) -> Live {
+        let live = Self::with(System, setup, params);
+        live.set_microphone(microphone);
+        live
     }
 
     fn with(backend: impl Backend + Send + 'static, setup: Setup, params: Params) -> Live {
@@ -363,6 +370,10 @@ impl Live {
 
     pub fn set_params(&self, p: Params) {
         self.shared.set(p);
+    }
+
+    pub fn set_microphone(&self, t: &MicTune) {
+        self.shared.set_microphone(t);
     }
 
     pub fn set_setup(&self, s: Setup) {
@@ -468,7 +479,7 @@ mod tests {
 
     fn device(name: &str, input: bool, default: bool) -> Device {
         let cable = name.starts_with("CABLE");
-        Device { id: name.into(), name: name.into(), input, default, cable }
+        Device { id: name.into(), name: name.into(), input, default, cable, digital: false }
     }
 
     fn devices() -> Vec<Device> {

@@ -1,6 +1,7 @@
 //! Hangi mikrofonun ve hangi çıkışın kullanılacağı.
 
 use crate::lang::{say, t};
+use cpal::InterfaceType;
 use cpal::traits::{DeviceTrait, HostTrait};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +14,8 @@ pub struct Device {
     pub default: bool,
     /// VB-CABLE'ın uçlarından biri mi.
     pub cable: bool,
+    /// Monitör ya da dijital çıkış mı.
+    pub digital: bool,
 }
 
 /// Kullanıcının seçimi. `None`: program kendisi bulur.
@@ -24,6 +27,9 @@ pub struct Setup {
     pub monitor: bool,
     /// Susturulmuş. Mikrofon açılmaz, açıksa kapatılır.
     pub muted: bool,
+    /// Hoparlör ayarları çalışırken sesin asıl duyulduğu çıkış; o sırada Windows'un varsayılan
+    /// çıkışı boştaki çıkıştır.
+    pub ears: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +126,10 @@ pub fn list() -> Result<Vec<Device>, Problem> {
             Some(Device {
                 default: Some(&id) == if input { microphone.as_ref() } else { speaker.as_ref() },
                 cable: is_cable(about.name(), about.driver().unwrap_or_default()),
+                digital: matches!(
+                    about.interface_type(),
+                    InterfaceType::Hdmi | InterfaceType::DisplayPort | InterfaceType::Spdif
+                ),
                 name: about.name().into(),
                 id: id.to_string(),
                 input,
@@ -167,10 +177,10 @@ pub fn cable_microphone(all: &[Device]) -> &str {
 }
 
 /// "Kendimi duy" çıkışı. Kabloya gitmez: ses karşı tarafa iki kez ulaşırdı.
-pub fn pick_monitor(all: &[Device]) -> Option<&Device> {
-    let mut real = all.iter().filter(|d| !d.input && !d.cable);
-    let first = real.clone().next();
-    real.find(|d| d.default).or(first)
+pub fn pick_monitor<'a>(all: &'a [Device], setup: &Setup) -> Option<&'a Device> {
+    let real = || all.iter().filter(|d| !d.input && !d.cable);
+    let ears = real().find(|d| Some(&d.id) == setup.ears.as_ref());
+    ears.or_else(|| real().find(|d| d.default)).or_else(|| real().next())
 }
 
 /// VB-CABLE'ın aygıt adları "CABLE Input (VB-Audio Virtual Cable)" biçimindedir. Baştaki
@@ -190,6 +200,7 @@ mod tests {
             input,
             default,
             cable: is_cable(name, ""),
+            digital: false,
         }
     }
 
@@ -214,12 +225,7 @@ mod tests {
 
     fn with(microphone: Option<&str>, output: Option<&str>) -> Setup {
         let id = |n: &str| format!("id {n}");
-        Setup {
-            microphone: microphone.map(id),
-            output: output.map(id),
-            monitor: false,
-            muted: false,
-        }
+        Setup { microphone: microphone.map(id), output: output.map(id), ..Setup::default() }
     }
 
     #[test]
@@ -293,11 +299,15 @@ mod tests {
     #[test]
     fn monitor_avoids_the_cable() {
         let mut all = computer();
-        let name = |all: &[Device]| pick_monitor(all).map(|d| d.name.clone());
+        let mut setup = Setup::default();
+        let name = |all: &[Device]| pick_monitor(all, &Setup::default()).map(|d| d.name.clone());
         all.push(device("Kulaklık (USB)", false, false));
         assert_eq!(name(&all).as_deref(), Some("Hoparlör (Realtek(R) Audio)"));
         all.iter_mut().for_each(|d| d.default = d.name.contains("USB"));
         assert_eq!(name(&all).as_deref(), Some("Kulaklık (USB)"));
+        // Hoparlör ayarları çalışırken varsayılan çıkış boştakidir; sesin duyulduğu yere gidilir.
+        setup.ears = Some("id Hoparlör (Realtek(R) Audio)".into());
+        assert!(pick_monitor(&all, &setup).unwrap().name.starts_with("Hoparlör"));
         all.retain(|d| d.input || d.cable);
         assert_eq!(name(&all), None);
     }

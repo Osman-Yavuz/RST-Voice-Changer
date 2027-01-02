@@ -2,8 +2,9 @@
 //! sesi bekletir, saat farkını kapatır ve motoru çıkışın iş parçacığında çalıştırır.
 
 use super::resample::Resampler;
-use super::shared::Shared;
+use super::shared::{Shared, SpeakerShared};
 use crate::dsp::engine::Engine;
+use crate::dsp::speaker::{Frame, Speaker};
 use crate::dsp::{BLOCK, Block, SAMPLE_RATE};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
@@ -21,12 +22,17 @@ const QUIET: f32 = 0.003;
 const TOO_MUCH: f64 = 0.085;
 const BLOCK_SECS: f64 = BLOCK as f64 / SAMPLE_RATE as f64;
 
+/// `C` kanallı bir blok.
+type Frames<const C: usize> = [[f32; C]; BLOCK];
+
 /// Bir kuyruğun okuyan ucu: saat farkını kapatıp 48 kHz bloklar verir.
-struct Feed {
-    ring: Consumer<f32>,
+struct Feed<const C: usize> {
+    ring: Consumer<[f32; C]>,
     rate: f64,
-    resampler: Resampler,
-    input: Box<[f32]>,
+    /// Kanal başına bir tane; hepsi aynı hızda yürür.
+    resamplers: [Resampler; C],
+    input: Box<[[f32; C]]>,
+    lane: Box<[f32]>,
     /// Kuyrukta bekleyen sürenin yaklaşık bir saniyelik ortalaması.
     average: f64,
     /// Kuyrukta kalması istenen süre: `TARGET`, kopma tekrarlanırsa daha uzun.
@@ -41,13 +47,15 @@ struct Feed {
     used: u64,
 }
 
-impl Feed {
-    fn new(rate: u32, ring: Consumer<f32>) -> Option<Self> {
+impl<const C: usize> Feed<C> {
+    fn new(rate: u32, ring: Consumer<[f32; C]>) -> Option<Self> {
+        let resampler = Resampler::new(rate)?;
         Some(Feed {
             ring,
             rate: rate as f64,
-            resampler: Resampler::new(rate)?,
-            input: vec![0.0; Resampler::MAX_INPUT].into_boxed_slice(),
+            resamplers: std::array::from_fn(|_| resampler.clone()),
+            input: vec![[0.0; C]; Resampler::MAX_INPUT].into_boxed_slice(),
+            lane: vec![0.0; Resampler::MAX_INPUT].into_boxed_slice(),
             average: TARGET,
             target: TARGET,
             running: false,
@@ -85,13 +93,21 @@ impl Feed {
     }
 
     /// Ses yoksa `false` döner ve bloğu sessiz bırakır.
-    fn next(&mut self, out: &mut Block) -> bool {
+    fn next(&mut self, out: &mut Frames<C>) -> bool {
         if self.running {
-            self.resampler.set_speed(1.0 + 0.1 * (self.average - self.target));
-            let input = &mut self.input[..self.resampler.needed()];
+            let speed = 1.0 + 0.1 * (self.average - self.target);
+            self.resamplers.iter_mut().for_each(|r| r.set_speed(speed));
+            let needed = self.resamplers[0].needed();
+            let input = &mut self.input[..needed];
             if self.ring.pop_entire_slice(input).is_ok() {
-                self.resampler.process(input, out);
-                self.used += input.len() as u64;
+                for (c, resampler) in self.resamplers.iter_mut().enumerate() {
+                    let lane = &mut self.lane[..needed];
+                    lane.iter_mut().zip(&*input).for_each(|(x, frame)| *x = frame[c]);
+                    let mut block = [0.0; BLOCK];
+                    resampler.process(lane, &mut block);
+                    out.iter_mut().zip(block).for_each(|(frame, y)| frame[c] = y);
+                }
+                self.used += needed as u64;
                 self.ran += BLOCK_SECS;
                 return true;
             }
@@ -103,7 +119,7 @@ impl Feed {
                 self.target = (self.target + 0.01).min(LONGEST_TARGET);
             }
         }
-        out.fill(0.0);
+        out.fill([0.0; C]);
         false
     }
 
@@ -115,7 +131,7 @@ impl Feed {
 
 /// Mikrofon ucu.
 pub struct Capture {
-    ring: Producer<f32>,
+    ring: Producer<[f32; 1]>,
     /// Paketin ilk örneğinin sırası ve alındığı an.
     stamps: Producer<(u64, u64)>,
     pushed: u64,
@@ -129,7 +145,7 @@ impl Capture {
         let mut peak = 0.0f32;
         for x in samples {
             peak = peak.max(x.abs());
-            if self.ring.push(x).is_ok() {
+            if self.ring.push([x]).is_ok() {
                 self.pushed += 1;
             }
         }
@@ -138,18 +154,18 @@ impl Capture {
 }
 
 /// Blokları aygıtın istediği boyda parçalara böler.
-struct Outlet {
-    feed: Feed,
-    block: Block,
+struct Outlet<const C: usize> {
+    feed: Feed<C>,
+    block: Frames<C>,
     /// Bloğun henüz verilmemiş örnekleri.
     ready: usize,
     /// Başlamak için kaç çağrıdır uygun boy bekleniyor.
     misfits: u32,
 }
 
-impl Outlet {
-    fn new(feed: Feed) -> Self {
-        Outlet { feed, block: [0.0; BLOCK], ready: 0, misfits: 0 }
+impl<const C: usize> Outlet<C> {
+    fn new(feed: Feed<C>) -> Self {
+        Outlet { feed, block: [[0.0; C]; BLOCK], ready: 0, misfits: 0 }
     }
 
     /// `make` sıradaki bloğu hazırlar; ikinci değer bloğun bu çağrıdaki yeridir, örnek
@@ -158,7 +174,7 @@ impl Outlet {
         &mut self,
         out: &mut [f32],
         channels: usize,
-        mut make: impl FnMut(&mut Feed, usize, &mut Block),
+        mut make: impl FnMut(&mut Feed<C>, usize, &mut Frames<C>),
     ) -> f32 {
         let channels = channels.max(1);
         let frames = out.len() / channels;
@@ -172,7 +188,7 @@ impl Outlet {
             }
         }
         // Takılan bir aygıttan kalan yarım blok da öyle; konuşmanın arasında atılır.
-        if fits && self.block[BLOCK - self.ready..].iter().all(|x| x.abs() < QUIET) {
+        if fits && self.block[BLOCK - self.ready..].iter().flatten().all(|x| x.abs() < QUIET) {
             self.ready = 0;
         }
         let blocks = frames.saturating_sub(self.ready).div_ceil(BLOCK);
@@ -186,31 +202,66 @@ impl Outlet {
             }
             let y = self.block[BLOCK - self.ready];
             self.ready -= 1;
-            peak = peak.max(y.abs());
-            frame.fill(y);
+            peak = y.iter().fold(peak, |m, v| m.max(v.abs()));
+            frame.iter_mut().zip(y.iter().cycle()).for_each(|(to, v)| *to = *v);
         }
         self.feed.settle(frames as f64 / SAMPLE_RATE as f64);
         peak
     }
 }
 
+/// Sesin aygıttan aygıta ne kadar geciktiği.
+struct Clock {
+    stamps: Consumer<(u64, u64)>,
+    /// Sıradaki örneği içeren paket.
+    stamp: (u64, u64),
+    /// Ortalama, ms.
+    latency: f64,
+}
+
+impl Clock {
+    fn new(stamps: Consumer<(u64, u64)>) -> Self {
+        Clock { stamps, stamp: (0, 0), latency: 0.0 }
+    }
+
+    /// Kuyruktan sıradaki örneğin duyulana dek bekleyeceği süre, ms.
+    fn delay<const C: usize>(&mut self, feed: &Feed<C>, played_ns: f64) -> f64 {
+        while let Ok(stamp) = self.stamps.peek()
+            && stamp.0 <= feed.used
+        {
+            self.stamp = *stamp;
+            let _ = self.stamps.pop();
+        }
+        let sample = feed.used as f64 - feed.resamplers[0].delay() - self.stamp.0 as f64;
+        let captured_ns = self.stamp.1 as f64 + sample * 1e9 / feed.rate;
+        ((played_ns - captured_ns) / 1e6).max(0.0)
+    }
+
+    fn average(&mut self, ms: f64) -> f32 {
+        let weight = if self.latency == 0.0 { 1.0 } else { BLOCK_SECS };
+        self.latency += (ms - self.latency) * weight;
+        self.latency as f32
+    }
+}
+
+fn played(first_ns: u64, at: usize) -> f64 {
+    first_ns as f64 + at as f64 * 1e9 / SAMPLE_RATE as f64
+}
+
 /// Çıkış ucu. Motor burada çalışır.
 pub struct Playback {
-    outlet: Outlet,
+    outlet: Outlet<1>,
     voice: Voice,
 }
 
 /// Gelen sesi değiştiren ve gecikmesini ölçen parça.
 struct Voice {
-    stamps: Consumer<(u64, u64)>,
-    /// Sıradaki örneği içeren paket.
-    stamp: (u64, u64),
+    clock: Clock,
     /// İlk çağrıda, sesi işleyecek iş parçacığında kurulur.
     engine: Option<Engine>,
-    latency: f64,
     shared: Arc<Shared>,
     /// "Kendimi duy" için değişmiş sesin kopyası.
-    copy: Producer<f32>,
+    copy: Producer<[f32; 1]>,
 }
 
 impl Playback {
@@ -218,7 +269,7 @@ impl Playback {
     pub fn pull(&mut self, out: &mut [f32], channels: usize, played_ns: u64) {
         let lost = self.outlet.feed.lost;
         let peak = self.outlet.pull(out, channels, |feed, at, block| {
-            self.voice.fill(feed, played_ns as f64 + at as f64 * 1e9 / SAMPLE_RATE as f64, block);
+            self.voice.fill(feed, played(played_ns, at), block);
         });
         self.voice.shared.saw_output(peak);
         self.voice.shared.lost(self.outlet.feed.lost - lost);
@@ -227,41 +278,33 @@ impl Playback {
 
 impl Voice {
     /// Sıradaki bloğu hazırlar. `played_ns` ilk örneğinin duyulacağı andır.
-    fn fill(&mut self, feed: &mut Feed, played_ns: f64, block: &mut Block) {
-        while let Ok(stamp) = self.stamps.peek()
-            && stamp.0 <= feed.used
-        {
-            self.stamp = *stamp;
-            let _ = self.stamps.pop();
-        }
-        let sample = feed.used as f64 - feed.resampler.delay() - self.stamp.0 as f64;
-        let captured_ns = self.stamp.1 as f64 + sample * 1e9 / feed.rate;
-
+    fn fill(&mut self, feed: &mut Feed<1>, played_ns: f64, frames: &mut Frames<1>) {
+        let delay = self.clock.delay(feed, played_ns);
         // Ses koptuğunda da çalışır: yankı yarıda kesilmez.
-        if feed.next(block) {
-            let motor = Engine::LATENCY as f64 * 1e3 / SAMPLE_RATE as f64;
-            let now = ((played_ns - captured_ns) / 1e6).max(0.0) + motor;
+        if feed.next(frames) {
+            let now = delay + Engine::LATENCY as f64 * 1e3 / SAMPLE_RATE as f64;
             self.shared.delayed(now);
-            let weight = if self.latency == 0.0 { 1.0 } else { BLOCK_SECS };
-            self.latency += (now - self.latency) * weight;
-            self.shared.measured(self.latency as f32);
+            self.shared.measured(self.clock.average(now));
         }
+        let mut block: Block = frames.map(|[x]| x);
         let engine = self.engine.get_or_insert_with(Engine::new);
+        engine.set_microphone(&self.shared.microphone());
         engine.set(self.shared.params());
-        engine.process(block);
+        engine.process(&mut block);
+        *frames = block.map(|x| [x]);
         // Dinleyen yoksa kuyruk dolu kalır ve kopya atılır.
-        let _ = self.copy.push_entire_slice(block);
+        let _ = self.copy.push_entire_slice(frames);
     }
 }
 
 /// "Kendimi duy" ucu: değişmiş sesin kopyasını kendi saatiyle çalan ikinci bir çıkışa verir.
 pub struct Monitor {
-    outlet: Outlet,
+    outlet: Outlet<1>,
     shared: Arc<Shared>,
 }
 
 impl Monitor {
-    fn new(ring: Consumer<f32>, shared: Arc<Shared>) -> Option<Self> {
+    fn new(ring: Consumer<[f32; 1]>, shared: Arc<Shared>) -> Option<Self> {
         Some(Monitor { outlet: Outlet::new(Feed::new(SAMPLE_RATE, ring)?), shared })
     }
 
@@ -286,7 +329,7 @@ impl Monitor {
 }
 
 /// Ses ve paketlerinin damgaları.
-pub(super) type Recorded = (Consumer<f32>, Consumer<(u64, u64)>);
+pub(super) type Recorded = (Consumer<[f32; 1]>, Consumer<(u64, u64)>);
 
 /// Motora bağlı olmayan, `secs` saniyeyi belleğe alan bir mikrofon ucu.
 pub(super) fn recorder(rate: u32, secs: usize) -> (Capture, Recorded) {
@@ -303,9 +346,77 @@ pub fn bridge(rate: u32, shared: Arc<Shared>) -> Option<(Capture, Playback, Moni
     let (copy, copies) = RingBuffer::new(SAMPLE_RATE as usize / 2);
     let capture = Capture { ring, stamps, pushed: 0, shared: shared.clone() };
     let monitor = Monitor::new(copies, shared.clone())?;
-    let voice = Voice { stamps: times, stamp: (0, 0), engine: None, latency: 0.0, shared, copy };
+    let voice = Voice { clock: Clock::new(times), engine: None, shared, copy };
     let playback = Playback { outlet: Outlet::new(Feed::new(rate, samples)?), voice };
     Some((capture, playback, monitor))
+}
+
+/// Bilgisayarın çaldığı sesi alan uç.
+pub struct Tap {
+    ring: Producer<Frame>,
+    stamps: Producer<(u64, u64)>,
+    pushed: u64,
+    shared: Arc<SpeakerShared>,
+}
+
+impl Tap {
+    /// Kuyruk doluysa yenisi atılır, beklenmez.
+    pub fn push(&mut self, frames: impl Iterator<Item = Frame>, captured_ns: u64) {
+        let _ = self.stamps.push((self.pushed, captured_ns));
+        for frame in frames {
+            if self.ring.push(frame).is_ok() {
+                self.pushed += 1;
+            }
+        }
+        self.shared.captured();
+    }
+}
+
+/// İşlenmiş sesi hoparlöre veren uç.
+pub struct Front {
+    outlet: Outlet<2>,
+    clock: Clock,
+    speaker: Box<Speaker>,
+    /// Önceki bloğun sonundaki kazanç; ses tuşları çıtırdamasın.
+    level: f32,
+    shared: Arc<SpeakerShared>,
+}
+
+impl Front {
+    pub fn pull(&mut self, out: &mut [f32], channels: usize, played_ns: u64) {
+        let Front { outlet, clock, speaker, level, shared } = self;
+        let peak = outlet.pull(out, channels, |feed, at, frames| {
+            let delay = clock.delay(feed, played(played_ns, at));
+            if feed.next(frames) {
+                let own = Speaker::LATENCY as f64 * 1e3 / SAMPLE_RATE as f64;
+                shared.measured(clock.average(delay + own));
+            }
+            let (from, to) = (*level, shared.level());
+            speaker.set(&shared.tune());
+            speaker.process(frames);
+            for (i, frame) in frames.iter_mut().enumerate() {
+                let gain = from + (to - from) * (i + 1) as f32 / BLOCK as f32;
+                *frame = frame.map(|x| x * gain);
+            }
+            *level = to;
+        });
+        shared.played(peak);
+    }
+}
+
+/// `rate`, sesin alındığı çıkışın hızıdır; desteklenmiyorsa `None`.
+pub fn speaker_bridge(rate: u32, shared: Arc<SpeakerShared>) -> Option<(Tap, Front)> {
+    let (ring, frames) = RingBuffer::new(rate as usize / 2);
+    let (stamps, times) = RingBuffer::new(64);
+    let tap = Tap { ring, stamps, pushed: 0, shared: shared.clone() };
+    let front = Front {
+        outlet: Outlet::new(Feed::new(rate, frames)?),
+        clock: Clock::new(times),
+        speaker: Box::new(Speaker::new()),
+        level: shared.level(),
+        shared,
+    };
+    Some((tap, front))
 }
 
 #[cfg(test)]
@@ -382,12 +493,12 @@ mod tests {
         let (mut ring, samples) = RingBuffer::new(24_000);
         let mut feed = Feed::new(48_000, samples).unwrap();
         let mut world = World::new(48_000, ppm);
-        let packet = vec![0.1f32; world.packet_len()];
+        let packet = vec![[0.1f32]; world.packet_len()];
         let (mut low, mut high, mut early) = (f64::MAX, 0.0f64, 0);
         // 30 dakika: paketler çıkışa göre 33 saniyede bir tam tur kayar, 50 tur eder.
         for call in 0..180_000 {
             world.step(BLOCK, |_, _| ring.push_entire_slice(&packet).unwrap());
-            let mut block = [0.0; BLOCK];
+            let mut block = [[0.0]; BLOCK];
             feed.prepare(1, true);
             feed.next(&mut block);
             feed.settle(BLOCK_SECS);
@@ -497,6 +608,39 @@ mod tests {
             }
         }
         assert_eq!(play.outlet.ready, 0);
+    }
+
+    /// İki kanal karışmadan, ayarlanan düzeyle ve az gecikerek hoparlöre ulaşır.
+    #[test]
+    fn the_speaker_way_keeps_both_channels_and_follows_the_volume() {
+        for rate in [44_100, 48_000] {
+            let shared = Arc::new(SpeakerShared::new(&crate::dsp::speaker::START));
+            let (mut tap, mut front) = speaker_bridge(rate, shared.clone()).unwrap();
+            let mut world = World::new(rate, 100.0);
+            let (mut sides, mut late) = ([0.0; 2], 0.0);
+            for call in 0..600 {
+                if call == 400 {
+                    shared.set_level(0.5);
+                }
+                let now = world.step(BLOCK, |n, t| {
+                    tap.push(tone(rate, n).map(|x| [x, x * 0.25]), t);
+                });
+                // Çok kanallı çıkışta iki kanal sırayla yinelenir.
+                let mut out = [0.0; BLOCK * 4];
+                front.pull(&mut out, 4, now);
+                let side = |c: usize| rms(&out.chunks(4).map(|f| f[c]).collect::<Vec<_>>());
+                if call == 399 {
+                    (sides, late) = ([side(0), side(1)], shared.meters().1);
+                }
+                if call == 599 {
+                    assert_eq!((side(0), side(1)), (side(2), side(3)));
+                    assert!((side(0) / sides[0] - 0.5).abs() < 0.02, "{} {sides:?}", side(0));
+                }
+            }
+            assert!((0.34..0.37).contains(&sides[0]), "{rate}: {sides:?}");
+            assert!((sides[0] / sides[1] - 4.0).abs() < 0.05, "{rate}: {sides:?}");
+            assert!((5.0..40.0).contains(&late), "{rate}: {late} ms");
+        }
     }
 
     /// Bazı kablosuz mikrofonlar sesi 30 ms'lik paketlerle verir.
@@ -621,7 +765,7 @@ mod tests {
             let mut world = World::new(48_000, ppm);
             let mut early = 0;
             for call in 0..60_000 {
-                world.step(BLOCK, |_, _| copy.push_entire_slice(&[0.1; BLOCK]).unwrap());
+                world.step(BLOCK, |_, _| copy.push_entire_slice(&[[0.1]; BLOCK]).unwrap());
                 let mut out = [0.0; BLOCK * 2];
                 monitor.pull(&mut out, 2);
                 if call < 1000 {
@@ -638,11 +782,11 @@ mod tests {
     fn monitor_starts_with_fresh_sound() {
         let (mut copy, copies) = RingBuffer::new(24_000);
         let mut monitor = Monitor::new(copies, Arc::default()).unwrap();
-        while copy.push(0.9).is_ok() {}
+        while copy.push([0.9]).is_ok() {}
         monitor.restart();
         let mut heard = vec![];
         for _ in 0..20 {
-            copy.push_entire_slice(&[0.1; BLOCK]).unwrap();
+            copy.push_entire_slice(&[[0.1]; BLOCK]).unwrap();
             let mut out = [0.0; BLOCK];
             monitor.pull(&mut out, 1);
             heard.extend(out);

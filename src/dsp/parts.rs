@@ -161,6 +161,7 @@ impl Vibrato {
 /// söner; taş ve duvar da öyle yapar.
 pub struct Hall {
     lines: [Line; 8],
+    lengths: [usize; 8],
     /// Hatların tizi yutan süzgeçleri.
     dull: [f32; 8],
     gains: [f32; 8],
@@ -178,6 +179,7 @@ impl Hall {
         let line = |len: usize| Line::new((len + 1) as f32 * 1000.0 / RATE);
         let mut hall = Hall {
             lines: Self::LENGTHS.map(line),
+            lengths: Self::LENGTHS,
             dull: [0.0; 8],
             gains: [0.0; 8],
             spread: Self::SPREAD.map(line),
@@ -189,7 +191,27 @@ impl Hall {
 
     /// Yankının 60 dB sönmesi için geçen süre.
     pub fn decay(&mut self, secs: f32) {
-        self.gains = Self::LENGTHS.map(|len| 10f32.powf(-3.0 * len as f32 / (RATE * secs)));
+        self.gains = self.lengths.map(|len| 10f32.powf(-3.0 * len as f32 / (RATE * secs)));
+    }
+
+    /// Başka bir yere taşır. `size` 0,1..1: küçük yerde yankılar sıklaşır. `bright`, tizin
+    /// sönme süresinin ötekilere oranı.
+    pub fn shape(&mut self, size: f32, decay_secs: f32, bright: f32) {
+        // Tek sayılar: ortak bölen az olsun.
+        self.lengths = Self::LENGTHS.map(|len| (len as f32 * size) as usize | 1);
+        self.decay(decay_secs);
+        let turn = self.lengths.iter().sum::<usize>() as f32 / (8.0 * RATE);
+        // Hattın bir dönüşte 5 kHz'de fazladan yuttuğu pay.
+        let keep = 10f32.powf(-3.0 * turn / decay_secs * (1.0 / bright - 1.0)).min(0.9999);
+        let (a, b) = (1.0 - keep * keep, 1.0 - keep * keep * 0.7934);
+        self.damp = ((b - (b * b - a * a).sqrt()) / a).clamp(0.0, 0.95);
+        self.clear();
+    }
+
+    /// Uzun yankı ile kısa yankı aynı yükseklikte duyulsun diye girişin çarpılacağı sayı.
+    pub fn evenness(&self) -> f32 {
+        let kept = self.gains.iter().map(|g| g * g).sum::<f32>() / 8.0;
+        (1.0 - kept).sqrt()
     }
 
     pub fn clear(&mut self) {
@@ -199,6 +221,24 @@ impl Hall {
 
     /// Yalnızca yankıyı verir.
     pub fn step(&mut self, x: f32) -> f32 {
+        let out = self.turn(x);
+        Self::mix(&out, [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
+    }
+
+    /// Sol ve sağ kulağa farklı gelen yankı.
+    pub fn pair(&mut self, x: f32) -> [f32; 2] {
+        let out = self.turn(x);
+        [
+            Self::mix(&out, [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]),
+            Self::mix(&out, [1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0]),
+        ]
+    }
+
+    fn mix(out: &[f32; 8], signs: [f32; 8]) -> f32 {
+        out.iter().zip(signs).map(|(v, s)| v * s).sum::<f32>() * 0.35
+    }
+
+    fn turn(&mut self, x: f32) -> [f32; 8] {
         let ms = |len: usize| (len - 1) as f32 * 1000.0 / RATE;
         let mut x = x;
         for (line, len) in self.spread.iter_mut().zip(Self::SPREAD) {
@@ -209,7 +249,7 @@ impl Hall {
         }
         let mut out = [0.0f32; 8];
         for (i, out) in out.iter_mut().enumerate() {
-            let old = self.lines[i].read(ms(Self::LENGTHS[i]));
+            let old = self.lines[i].read(ms(self.lengths[i]));
             self.dull[i] = flush(old + (self.dull[i] - old) * self.damp);
             *out = self.dull[i] * self.gains[i];
         }
@@ -217,11 +257,7 @@ impl Hall {
         for (line, old) in self.lines.iter_mut().zip(out) {
             line.push(x + old - sum);
         }
-        out.iter()
-            .zip([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
-            .map(|(v, s)| v * s)
-            .sum::<f32>()
-            * 0.35
+        out
     }
 }
 

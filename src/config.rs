@@ -23,6 +23,16 @@ pub struct Tune {
     pub own: Option<[u8; 3]>,
 }
 
+/// Mikrofon ya da hoparlör sekmesinin ayarları. Değerleri `dsp::tune` denetler.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sound {
+    /// Ekolayzır, dB; düzse boştur.
+    pub bands: Vec<i16>,
+    /// Yalnızca değiştirilmiş düğmeler.
+    pub knobs: BTreeMap<String, i16>,
+}
+
 /// "Kendimi duy" burada yoktur: her açılışta kapalı başlar, hoparlörde ses çınlamasın.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -53,6 +63,12 @@ pub struct Config {
     pub welcome: bool,
     /// İlk açılış yardımı görüldü mü?
     pub helped: bool,
+    /// Hoparlör ayarları çalışsın mı? Windows'un ses çıkışını değiştirir, kapalı gelir.
+    pub speaker: bool,
+    pub speaker_output: Option<String>,
+    pub speaker_idle: Option<String>,
+    pub microphone_sound: Sound,
+    pub speaker_sound: Sound,
     /// Yalnızca değiştirilmiş sürgüler.
     pub tunes: BTreeMap<String, Tune>,
 }
@@ -77,6 +93,11 @@ impl Default for Config {
             key_sound: true,
             welcome: true,
             helped: false,
+            speaker: false,
+            speaker_output: None,
+            speaker_idle: None,
+            microphone_sound: Sound::default(),
+            speaker_sound: Sound::default(),
             tunes: BTreeMap::new(),
         }
     }
@@ -134,7 +155,7 @@ pub fn set_aside(path: &Path) {
 }
 
 /// Dosya birkaç yüz bayttır; dev bir dosya belleği doldurmasın.
-fn read_small(path: &Path) -> std::io::Result<String> {
+pub(crate) fn read_small(path: &Path) -> std::io::Result<String> {
     const LIMIT: u64 = 64 * 1024;
     let mut text = String::new();
     if fs::File::open(path)?.take(LIMIT + 1).read_to_string(&mut text)? as u64 > LIMIT {
@@ -145,7 +166,7 @@ fn read_small(path: &Path) -> std::io::Result<String> {
 
 /// Önce yanına yazar, diske işler, sonra yerine koyar. Geçici dosya hep yeni oluşturulur:
 /// önceden konmuş bir bağlantı yazıyı başka bir dosyaya yönlendiremez.
-fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -185,6 +206,9 @@ mod tests {
         c.tunes.insert("dev".into(), Tune { pitch: -7.5, formant: 2.0, own: Some([0, 55, 100]) });
         c.save(&path).unwrap();
         c.close_to_tray = true;
+        c.microphone_sound.bands = vec![1, -12];
+        c.speaker_sound.knobs.insert("bass".into(), 40);
+        c.speaker_idle = Some("wasapi:{0.0.0}.{b}".into());
         c.mute_key = None;
         c.effect_key = Some(Hotkey::ctrl_alt_f(1));
         c.save(&path).unwrap();

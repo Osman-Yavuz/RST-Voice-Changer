@@ -10,8 +10,9 @@ const SCALE: f32 = 32768.0;
 pub struct Denoise {
     state: Box<DenoiseState<'static>>,
     previous: Block,
-    on: bool,
-    wanted: bool,
+    /// Temiz sesin payı, 0..1.
+    now: f32,
+    wanted: f32,
 }
 
 impl Denoise {
@@ -21,11 +22,12 @@ impl Denoise {
         let mut state = DenoiseState::new();
         // Kütüphane ilk karede bellek ayırır; bunu şimdi yapsın.
         state.process_frame(&mut [0.0; BLOCK], &[0.0; BLOCK]);
-        Denoise { state, previous: [0.0; BLOCK], on: false, wanted: false }
+        Denoise { state, previous: [0.0; BLOCK], now: 0.0, wanted: 0.0 }
     }
 
-    pub fn set(&mut self, on: bool) {
-        self.wanted = on;
+    /// 0 kapalı, 1 tam.
+    pub fn set(&mut self, amount: f32) {
+        self.wanted = amount;
     }
 
     pub fn process(&mut self, block: &mut Block) {
@@ -35,13 +37,15 @@ impl Denoise {
         self.state.process_frame(&mut clean, &scaled);
         let original = std::mem::replace(&mut self.previous, *block);
         let clean = clean.map(|x| x / SCALE);
-        *block = match (self.on, self.wanted) {
-            (false, false) => original,
-            (true, true) => clean,
-            (false, true) => fade(&original, &clean),
-            (true, false) => fade(&clean, &original),
+        let mixed = |part: f32| -> Block {
+            std::array::from_fn(|i| original[i] * (1.0 - part) + clean[i] * part)
         };
-        self.on = self.wanted;
+        *block = if self.now == self.wanted {
+            mixed(self.now)
+        } else {
+            fade(&mixed(self.now), &mixed(self.wanted))
+        };
+        self.now = self.wanted;
     }
 }
 

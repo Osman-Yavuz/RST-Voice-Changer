@@ -1,4 +1,5 @@
-//! Windows çağrıları. `unsafe` yalnızca burada ve `update.rs` içindeki ağ sorgusundadır.
+//! Windows çağrıları. `unsafe` yalnızca burada, ses çıkışları için `endpoint.rs`
+//! ve ağ sorgusu için `update.rs` içindedir.
 #![allow(unsafe_code)]
 
 use crate::hotkey::Hotkey;
@@ -300,6 +301,44 @@ fn registered(name: &str) -> bool {
             null_mut(),
             null_mut(),
         ) == ERROR_SUCCESS
+    }
+}
+
+const RUN_ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+/// Programı yalnızca ses çıkışını geri alıp kapanması için başlatır; ardından, kapanması
+/// beklenecek sürecin numarası gelebilir.
+pub const UNDO: &str = "--ses-cikisini-geri-al";
+
+/// Elektrik kesilir ya da bilgisayar birden kapanırsa, Windows bir sonraki oturumda ses çıkışını
+/// geri alacak komutu bir kez çalıştırır ve kaydı siler.
+pub fn undo_at_next_login(on: bool) -> bool {
+    if !on {
+        return remove(RUN_ONCE, NAME);
+    }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let command = format!("\"{}\" {UNDO}", exe.display());
+    let data: Vec<u8> = wide(&command).iter().flat_map(|c| c.to_le_bytes()).collect();
+    write(RUN_ONCE, NAME, REG_SZ, &data)
+}
+
+/// Bu program Görev Yöneticisi'nden kapatılırsa ses çıkışını geri alacak ikinci kopya. Yalnızca
+/// bekler; program kapanınca o da kapanır.
+pub fn start_undo_guard() -> bool {
+    std::env::current_exe().is_ok_and(|exe| {
+        let id = std::process::id().to_string();
+        std::process::Command::new(exe).args([UNDO, &id]).spawn().is_ok()
+    })
+}
+
+/// Süreç bitene kadar bekler; yoksa hemen döner.
+pub fn wait_for_exit(process: u32) {
+    // GÜVENLİK: tutamaç yalnızca beklemek için açılır ve kapatılır.
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, process);
+        if !handle.is_null() {
+            WaitForSingleObject(handle, INFINITE);
+            CloseHandle(handle);
+        }
     }
 }
 

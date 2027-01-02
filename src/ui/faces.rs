@@ -166,6 +166,8 @@ pub fn draw(p: &Painter, id: &str, center: Pos2, r: f32, mood: Mood, back: Color
         "megafon" => megaphone(pen, back),
         "dag" => mountain(pen, back),
         "dede" => grandpa(pen),
+        "mikrofon" => microphone(pen),
+        "hoparlor" => speaker(pen),
         _ => own(pen),
     }
 }
@@ -582,6 +584,38 @@ fn megaphone(d: &Pen, back: Color32) {
     d.oval((0.66, -0.1), (0.13 * open, 0.5 * open), TONGUE);
     d.eye((-0.42, -0.28), 0.18, shell);
     d.eye((0.02, -0.32), 0.2, shell);
+}
+
+/// Mikrofon sekmesinin karakteri: kafesi başı, ağzı kafesin altında.
+fn microphone(d: &Pen) {
+    let (mesh, dark) = (Color32::from_rgb(0x4A, 0x40, 0x5C), Color32::from_rgb(0x33, 0x2B, 0x44));
+    let band = Color32::from_rgb(0xFF, 0xD2, 0x4A);
+    d.poly(&[(-0.5, 0.8), (0.5, 0.8), (0.34, 2.2), (-0.34, 2.2)], dark);
+    d.oval((0.0, 0.0), (1.0, 1.0), mesh);
+    // Kafesin telleri; yüzün olduğu yere girmez.
+    for i in -2..=2i32 {
+        let x = i as f32 * 0.3;
+        let high = (0.93 - x * x).max(0.0).sqrt();
+        d.curve((x, -high), (x * 1.05, -high * 0.8), (x * 1.08, -high * 0.58), 0.035, dark);
+    }
+    d.arch((0.0, -0.42), (0.86, 0.14), 0.035, dark);
+    d.eyes(0.36, -0.12, 0.25, mesh);
+    d.mouth(0.3, 0.34, 0.5, WHITE);
+    d.block((0.0, 0.94), (0.72, 0.13), 0.1, band);
+}
+
+/// Hoparlör sekmesinin karakteri: ağzı, sesle öne çıkan büyük koni.
+fn speaker(d: &Pen) {
+    let (shell, edge) = (Color32::from_rgb(0xE8, 0x8A, 0x3C), Color32::from_rgb(0xB9, 0x62, 0x20));
+    d.block((0.0, 0.5), (0.98, 1.5), 0.2, edge);
+    d.block((0.0, 0.46), (0.9, 1.4), 0.16, shell);
+    d.eyes(0.4, -0.5, 0.26, shell);
+    let push = 1.0 + 0.12 * d.mood.mouth;
+    d.oval((0.0, 0.42), (0.66, 0.66), edge);
+    d.oval((0.0, 0.42), (0.58 * push, 0.58 * push), DARK);
+    d.oval((0.0, 0.42), (0.38 * push, 0.38 * push), Color32::from_rgb(0x4A, 0x40, 0x5C));
+    let open = 0.16 + 0.16 * d.mood.mouth;
+    d.oval((0.0, 0.42), (open, open), if d.mood.mouth > 0.06 { TONGUE } else { DARK });
 }
 
 /// Dağ: sesi, arkasında büyüyen dağlar olarak geri döner.

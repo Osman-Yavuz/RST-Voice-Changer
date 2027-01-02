@@ -60,6 +60,25 @@ impl Biquad {
         Self::of(b.map(|v| v / a0), a)
     }
 
+    /// Yalnızca `hz` çevresini siler; `q` büyüdükçe daralır.
+    pub fn notch(hz: f64, q: f64) -> Self {
+        let w = std::f64::consts::TAU * hz / SAMPLE_RATE as f64;
+        let (cos, alpha) = (w.cos(), w.sin() / (2.0 * q));
+        Self::with([1.0, -2.0 * cos, 1.0], cos, alpha)
+    }
+
+    /// İstenen ayarın `hz` frekansındaki kazancı, dB.
+    pub fn db_at(&self, hz: f64) -> f64 {
+        let w = std::f64::consts::TAU * hz / SAMPLE_RATE as f64;
+        let size = |c: [f64; 3]| {
+            let re = c[0] + c[1] * w.cos() + c[2] * (2.0 * w).cos();
+            let im = c[1] * w.sin() + c[2] * (2.0 * w).sin();
+            re * re + im * im
+        };
+        let (b, [a1, a2]) = self.goal;
+        10.0 * (size(b) / size([1.0, a1, a2])).log10()
+    }
+
     /// Süzgeci çalışırken değiştirir. Katsayılar bir blok boyunca kayar; ani değişim çıtlar.
     /// İki kararlı süzgecin arası da kararlıdır.
     pub fn retune(&mut self, to: Biquad) {

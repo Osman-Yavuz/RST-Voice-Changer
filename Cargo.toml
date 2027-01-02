@@ -36,6 +36,11 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Ses çıkışları: `endpoint.rs`. `cpal` de aynı paketi getirir.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com",
+] }
+
 [build-dependencies]
 # Dosyanın simgesi ve sürüm bilgisi; programa girmez. EasyPeek ile aynı.
 winresource = "0.1"

@@ -8,6 +8,7 @@ use rst_voice_changer::audio::devices::{Problem, Setup, list};
 use rst_voice_changer::audio::live::{Live, State};
 use rst_voice_changer::audio::measure::cable_delay;
 use rst_voice_changer::dsp::engine::Params;
+use rst_voice_changer::dsp::microphone::START;
 use rst_voice_changer::presets::PRESETS;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
@@ -37,7 +38,7 @@ fn main() -> Result<(), String> {
         enabled,
         ..Params::from_preset(&PRESETS[preset], denoise)
     };
-    let live = Live::start(setup.clone(), params(preset, denoise, enabled));
+    let live = Live::start(setup.clone(), params(preset, denoise, enabled), &START);
 
     let (keys, typed) = channel();
     std::thread::spawn(move || {

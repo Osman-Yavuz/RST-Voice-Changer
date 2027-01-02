@@ -1,9 +1,10 @@
 //! Ses iş parçacığında bellek ayrılmaz: ayırma bazen bekletir, bekleyen ses kesilir.
 
-use rst_voice_changer::audio::bridge::bridge;
-use rst_voice_changer::audio::shared::Shared;
+use rst_voice_changer::audio::bridge::{bridge, speaker_bridge};
+use rst_voice_changer::audio::shared::{Shared, SpeakerShared};
 use rst_voice_changer::dsp::BLOCK;
 use rst_voice_changer::dsp::engine::{Engine, Params};
+use rst_voice_changer::dsp::{microphone, speaker};
 use rst_voice_changer::presets::PRESETS;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -35,6 +36,14 @@ fn process(engine: &mut Engine, from: usize, to: usize) -> usize {
         let preset = &PRESETS[i / 10 % PRESETS.len()];
         let mut p = Params::from_preset(preset, i / 30 % 2 == 0);
         p.enabled = i / 90 % 4 != 3;
+        if i / 50 % 3 == 2 {
+            engine.set_microphone(&microphone::START);
+        } else {
+            let ready = &microphone::READY[i / 50 % microphone::READY.len()];
+            let mut t = ready.over(&microphone::START);
+            t.knobs[microphone::HUM] = 50;
+            engine.set_microphone(&t);
+        }
         engine.set(p);
         let mut block = std::array::from_fn(|k| {
             0.3 * ((i * BLOCK + k) as f32 * std::f32::consts::TAU / 400.0).sin()
@@ -86,4 +95,30 @@ fn the_bridge_never_allocates() {
     (1..1001).for_each(&mut turn);
     assert_eq!(COUNT.get() - before, 0);
     assert!(shared.meters().dropouts > 0);
+}
+
+/// Hoparlör yolu da bellek ayırmaz; ortam, ton ve özel efektler değişirken de.
+#[test]
+fn the_speaker_way_never_allocates() {
+    let shared = Arc::new(SpeakerShared::new(&speaker::START));
+    let (mut tap, mut front) = speaker_bridge(44_100, shared.clone()).unwrap();
+    let mut out = [0.0; BLOCK * 2];
+    let mut turn = |i: u64| {
+        let n = i as usize / 10;
+        let mut t = speaker::READY[n % speaker::READY.len()].over(&speaker::START);
+        t.knobs[speaker::PLACE] = (n % (speaker::PLACES.len() + 1)) as i16;
+        t.knobs[speaker::SPECIAL] = (n % (speaker::SPECIALS.len() + 1)) as i16;
+        t.knobs[speaker::KEY] = (n % 13) as i16 - 6;
+        t.knobs[speaker::VOCALS] = (n % 2 * 100) as i16;
+        shared.set(&t);
+        if i % 200 < 180 {
+            let sound = (0..441).map(|k| (k as f32 * 0.05).sin() * 0.3);
+            tap.push(sound.map(|x| [x, -x]), i * 10_000_000);
+        }
+        front.pull(&mut out, 2, i * 10_000_000 + 20_000_000);
+    };
+    turn(0);
+    let before = COUNT.get();
+    (1..1001).for_each(&mut turn);
+    assert_eq!(COUNT.get() - before, 0);
 }

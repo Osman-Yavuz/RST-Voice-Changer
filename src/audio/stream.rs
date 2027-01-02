@@ -1,15 +1,19 @@
 //! `cpal` ile aygıtları açar. Karar vermez; kararlar `live` ve `devices` içindedir.
 
-use super::bridge::{Capture, Monitor, bridge, recorder};
+use super::bridge::{Capture, Monitor, Tap, bridge, recorder, speaker_bridge};
 use super::devices::{Device, Problem, list};
 use super::live::{Alarm, Backend};
 use super::measure::Recording;
-use super::shared::Shared;
+use super::shared::{Shared, SpeakerShared};
 use crate::dsp::SAMPLE_RATE;
+use crate::dsp::speaker::Frame;
 use crate::lang::t;
 use crate::win::raise_audio_priority;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
+use cpal::{
+    BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig,
+    SupportedStreamConfig,
+};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -131,23 +135,90 @@ fn find(device: &Device) -> Option<cpal::Device> {
     cpal::default_host().device_by_id(&device.id.parse().ok()?)
 }
 
+/// Gelen sesi alan uç.
+trait Take: Send + 'static {
+    fn take<T: Copy>(&mut self, data: &[T], channels: usize, captured_ns: u64)
+    where
+        f32: FromSample<T>;
+}
+
+impl Take for Capture {
+    fn take<T: Copy>(&mut self, data: &[T], channels: usize, captured_ns: u64)
+    where
+        f32: FromSample<T>,
+    {
+        self.push(data.chunks_exact(channels).map(mono), captured_ns);
+    }
+}
+
+impl Take for Tap {
+    fn take<T: Copy>(&mut self, data: &[T], channels: usize, captured_ns: u64)
+    where
+        f32: FromSample<T>,
+    {
+        self.push(data.chunks_exact(channels).map(pair), captured_ns);
+    }
+}
+
 /// Mikrofonu kendi hızında açar. `make` o hıza göre sesin gideceği ucu kurar.
-fn hear(
+fn hear<E: Take>(
     device: &Device,
     alarm: Alarm,
-    make: impl FnOnce(u32) -> Option<Capture>,
+    make: impl FnOnce(u32) -> Option<E>,
 ) -> Result<cpal::Stream, Problem> {
     let input = find(device).ok_or(Problem::MicrophoneMissing)?;
     let found = input.default_input_config().map_err(microphone_problem)?;
+    take(&input, found, alarm, make)
+}
+
+fn take<E: Take>(
+    device: &cpal::Device,
+    found: SupportedStreamConfig,
+    alarm: Alarm,
+    make: impl FnOnce(u32) -> Option<E>,
+) -> Result<cpal::Stream, Problem> {
     let listen = match found.sample_format() {
-        SampleFormat::F32 => listen::<f32>,
-        SampleFormat::I16 => listen::<i16>,
-        SampleFormat::I32 => listen::<i32>,
+        SampleFormat::F32 => listen::<f32, E>,
+        SampleFormat::I16 => listen::<i16, E>,
+        SampleFormat::I32 => listen::<i32, E>,
         _ => return Err(Problem::UnsupportedFormat),
     };
-    let capture = make(found.sample_rate()).ok_or(Problem::UnsupportedFormat)?;
+    let end = make(found.sample_rate()).ok_or(Problem::UnsupportedFormat)?;
     let config = StreamConfig { buffer_size: BufferSize::Default, ..found.config() };
-    listen(&input, config, capture, alarm).map_err(microphone_problem)
+    listen(device, config, end, alarm).map_err(microphone_problem)
+}
+
+/// Açık hoparlör yolu. Bırakılınca aygıtlar kapanır.
+pub(super) struct Crossing {
+    _tap: cpal::Stream,
+    _silence: cpal::Stream,
+    _output: cpal::Stream,
+}
+
+/// `idle` çıkışına verilen sesi alır, işler ve `output` çıkışına çalar.
+pub(super) fn cross(
+    idle: &Device,
+    output: &Device,
+    shared: &Arc<SpeakerShared>,
+    alarm: Alarm,
+) -> Result<Crossing, Problem> {
+    let source = find(idle).ok_or(Problem::OutputMissing)?;
+    let found = source.default_output_config().map_err(failed)?;
+    let mut front = None;
+    // `cpal`, bir çıkışı giriş gibi açınca oraya çalınan sesi verir.
+    let tap = take(&source, found, alarm.clone(), |rate| {
+        let (tap, end) = speaker_bridge(rate, shared.clone())?;
+        front = Some(end);
+        Some(tap)
+    })?;
+    let mut front = front.ok_or(Problem::UnsupportedFormat)?;
+    // Kimse ses çalmazken Windows hiç paket vermez; duyulmayan bir akış saati yürütür.
+    let silence = speak(idle, &alarm, |out, _| out.fill(0.0))?;
+    let output = speak(output, &alarm, move |out, played_ns| front.pull(out, 2, played_ns))?;
+    silence.play().map_err(failed)?;
+    tap.play().map_err(failed)?;
+    output.play().map_err(failed)?;
+    Ok(Crossing { _tap: tap, _silence: silence, _output: output })
 }
 
 /// İki aygıtı aynı anda `time` boyunca belleğe kaydeder.
@@ -168,16 +239,16 @@ pub(super) fn record(devices: [&Device; 2], time: Duration) -> Result<[Recording
         drop(stream);
         Recording {
             rate: rate as f64,
-            samples: std::iter::from_fn(|| samples.pop().ok()).collect(),
+            samples: std::iter::from_fn(|| samples.pop().ok()).flatten().collect(),
             stamps: std::iter::from_fn(|| stamps.pop().ok()).collect(),
         }
     }))
 }
 
-fn listen<T: SizedSample>(
+fn listen<T: SizedSample, E: Take>(
     device: &cpal::Device,
     config: StreamConfig,
-    mut capture: Capture,
+    mut end: E,
     alarm: Alarm,
 ) -> Result<cpal::Stream, cpal::Error>
 where
@@ -190,7 +261,7 @@ where
         move |data: &[T], info: &cpal::InputCallbackInfo| {
             first_time(&mut raised);
             let captured_ns = info.timestamp().capture.as_nanos() as u64;
-            capture.push(data.chunks_exact(channels).map(mono), captured_ns);
+            end.take(data, channels, captured_ns);
         },
         move |e| report(&alarm, e),
         None,
@@ -206,6 +277,24 @@ where
         [] => 0.0,
         [x] => f32::from_sample_(x),
         [l, r, ..] => 0.5 * (f32::from_sample_(l) + f32::from_sample_(r)),
+    }
+}
+
+/// Sol ve sağ. Çok kanallı çıkışta konuşmalar orta kanaldadır; o ve arkadakiler de katılır.
+fn pair<T: Copy>(frame: &[T]) -> Frame
+where
+    f32: FromSample<T>,
+{
+    const SIDE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let at = |i: usize| frame.get(i).map_or(0.0, |x| f32::from_sample_(*x));
+    match frame.len() {
+        1 => [at(0); 2],
+        // Ön sol, ön sağ, orta, bas, sonra ikişer ikişer arka ve yan.
+        6.. => {
+            let back = |i: usize| SIDE * (at(i) + at(i + 2));
+            [0, 1].map(|i| at(i) + SIDE * at(2) + back(4 + i))
+        }
+        _ => [at(0), at(1)],
     }
 }
 

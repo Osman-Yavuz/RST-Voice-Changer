@@ -2332,6 +2332,7 @@ dependencies = [
  "serde",
  "toml",
  "tray-icon",
+ "windows",
  "windows-sys 0.101.0",
  "winresource",
 ]

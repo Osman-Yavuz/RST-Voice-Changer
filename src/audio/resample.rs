@@ -11,6 +11,7 @@ const PHASES: usize = 64;
 /// Duyulan bandın geçirilen payı; kalanı süzgecin eğimi içindir.
 const PASS: f64 = 0.92;
 
+#[derive(Clone)]
 pub struct Resampler {
     half: usize,
     /// Her satırı bir ara konumun `2 * half` katsayısı.

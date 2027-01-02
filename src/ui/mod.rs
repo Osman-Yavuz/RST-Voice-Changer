@@ -2,27 +2,33 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod board;
 mod ear;
 mod faces;
 mod help;
+mod microphone;
 mod settings;
+mod speaker;
 mod theme;
 
 use crate::audio::devices::{self, Device, Problem, Setup};
 use crate::audio::live::State;
+use crate::audio::route::{SpeakerSetup, SpeakerState};
 use crate::audio::shared::Meters;
-use crate::config::{Config, Tune};
+use crate::config::{Config, Sound, Tune};
 use crate::dsp::effects::Effect;
 use crate::dsp::engine::Params;
+use crate::dsp::microphone::{self as mic, MicTune};
 use crate::dsp::psola::Pitch;
+use crate::dsp::speaker::{self as spk, SpeakerTune};
 use crate::lang::{say, t};
 use crate::presets::{PRESETS, Preset};
 use crate::win::TITLE;
 pub use app::{Start, run};
 use eframe::egui::{
-    self, Align, Align2, Button, CentralPanel, Checkbox, Color32, ComboBox, CursorIcon, FontId,
-    Frame, Layout, Popup, Rect, RichText, Role, ScrollArea, Sense, Slider, Stroke, Ui, UiBuilder,
-    WidgetInfo, pos2, vec2,
+    self, Align, Align2, Button, CentralPanel, Color32, ComboBox, CursorIcon, FontId, Frame,
+    Layout, Popup, Rect, Response, RichText, Role, ScrollArea, Sense, Slider, Stroke, Ui,
+    UiBuilder, WidgetInfo, pos2, vec2,
 };
 use faces::Mood;
 use settings::Ask;
@@ -77,12 +83,28 @@ fn says(id: &str) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Tab {
+    #[default]
+    Effects,
+    Microphone,
+    Speaker,
+}
+
 /// Pencerenin gösterdiği ve değiştirdiği her şey. Sese yalnızca `App` dokunur.
 pub struct Screen {
+    pub tab: Tab,
     pub voice: usize,
     tunes: [Tune; PRESETS.len()],
     pub on: bool,
     pub denoise: bool,
+    pub mic: MicTune,
+    pub speaker: SpeakerTune,
+    pub speaker_setup: SpeakerSetup,
+    pub speaker_state: SpeakerState,
+    /// Hoparlör karakterinin ağzı, 0..1, ve hoparlör yolunun gecikmesi.
+    speaker_mouth: f32,
+    speaker_ms: f32,
     pub setup: Setup,
     pub devices: Vec<Device>,
     pub state: State,
@@ -98,15 +120,23 @@ pub struct Screen {
     /// Önceki karede ölçülen yükseklikler: üstteki ayarlar ve sesin yazıları.
     bar: f32,
     about: f32,
+    sheet: f32,
 }
 
 impl Default for Screen {
     fn default() -> Self {
         Screen {
+            tab: Tab::default(),
             voice: 0,
             tunes: PRESETS.each_ref().map(preset_tune),
             on: true,
             denoise: true,
+            mic: mic::START,
+            speaker: spk::START,
+            speaker_setup: SpeakerSetup::default(),
+            speaker_state: SpeakerState::Off,
+            speaker_mouth: 0.0,
+            speaker_ms: 0.0,
             setup: Setup::default(),
             devices: Vec::new(),
             state: State::Starting,
@@ -118,6 +148,7 @@ impl Default for Screen {
             rise: 0.0,
             bar: 60.0,
             about: 330.0,
+            sheet: 900.0,
         }
     }
 }
@@ -129,11 +160,18 @@ impl Screen {
             voice: PRESETS.iter().position(|p| p.id == c.voice).unwrap_or(0),
             on: c.effect,
             denoise: c.denoise,
+            mic: MicTune::read(&mic::KNOBS, &c.microphone_sound.bands, &c.microphone_sound.knobs),
+            speaker: SpeakerTune::read(&spk::KNOBS, &c.speaker_sound.bands, &c.speaker_sound.knobs),
+            speaker_setup: SpeakerSetup {
+                on: c.speaker,
+                idle: c.speaker_idle.clone(),
+                output: c.speaker_output.clone(),
+            },
             setup: Setup {
                 microphone: c.microphone.clone(),
                 output: c.output.clone(),
-                monitor: false,
                 muted: c.muted,
+                ..Setup::default()
             },
             ..Screen::default()
         };
@@ -178,6 +216,17 @@ impl Screen {
             key_sound: self.program.key_sound,
             welcome: self.program.welcome,
             helped: !self.program.help,
+            speaker: self.speaker_setup.on,
+            speaker_output: self.speaker_setup.output.clone(),
+            speaker_idle: self.speaker_setup.idle.clone(),
+            microphone_sound: Sound {
+                bands: written(&self.mic.bands),
+                knobs: self.mic.changed(&mic::KNOBS),
+            },
+            speaker_sound: Sound {
+                bands: written(&self.speaker.bands),
+                knobs: self.speaker.changed(&spk::KNOBS),
+            },
             tunes: changed.map(|(p, t)| (p.id.to_owned(), t)).collect(),
         }
     }
@@ -198,11 +247,15 @@ impl Screen {
         }
     }
 
+    /// Hoparlörden çıkan sesin tepesi ve gecikmesi.
+    pub fn hear_speaker(&mut self, (peak, ms): (f32, f32), seconds: f32) {
+        self.speaker_mouth = loudness(peak).max(self.speaker_mouth - 3.5 * seconds);
+        self.speaker_ms = ms;
+    }
+
     pub fn hear(&mut self, meters: Meters, seconds: f32) {
         self.meters = meters;
-        // -40 dB ve altı sessizlik sayılır.
-        let now = (1.0 + 20.0 * meters.output_peak.max(1e-6).log10() / 40.0).clamp(0.0, 1.0);
-        self.level = now.max(self.level - 2.5 * seconds);
+        self.level = loudness(meters.output_peak).max(self.level - 2.5 * seconds);
         let microphone = match &self.state {
             State::Running { microphone, .. } => Some(microphone.as_str()),
             _ => None,
@@ -233,8 +286,29 @@ impl Screen {
         self.on && !matches!(self.state, State::Waiting(_) | State::Muted)
     }
 
-    fn goal(&self) -> Tone {
+    /// Seçili sesin rengi; simgenin rengi hep budur.
+    fn voice_tone(&self) -> Tone {
         if self.live() { theme::tone(PRESETS[self.voice].id) } else { theme::ASLEEP }
+    }
+
+    /// Bu sekmedeki ses gerçekten çalışıyor mu?
+    fn awake(&self) -> bool {
+        match self.tab {
+            Tab::Effects => self.live(),
+            Tab::Microphone => !matches!(self.state, State::Waiting(_) | State::Muted),
+            Tab::Speaker => {
+                matches!(self.speaker_state, SpeakerState::Starting | SpeakerState::Running { .. })
+            }
+        }
+    }
+
+    fn goal(&self) -> Tone {
+        match self.tab {
+            Tab::Effects => self.voice_tone(),
+            _ if !self.awake() => theme::ASLEEP,
+            Tab::Microphone => theme::tone("mikrofon"),
+            Tab::Speaker => theme::tone("hoparlor"),
+        }
     }
 
     /// Renk ve yüz hedefe akar; yarıda ses değişirse bulunduğu yerden sürer.
@@ -265,16 +339,31 @@ impl Screen {
         let wide = w >= WIDE;
         let edge = (w * 0.036).clamp(18.0, 52.0);
         let gap = 18.0;
-        let least = if wide { self.about } else { self.about + 130.0 };
+        let least = match self.tab {
+            Tab::Effects if wide => self.about,
+            Tab::Effects => self.about + 130.0,
+            _ => self.sheet,
+        };
         let height = view.y.max(edge.min(28.0) + self.bar + least + 2.0 * gap);
         let (page, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
 
         let inner = page.shrink2(vec2(edge, edge.min(28.0)));
         let bar = self.part(ui, inner, "bar", |s, ui| {
             s.news(ui);
-            s.devices(ui, w);
+            s.top(ui, wide);
         });
         let rest = inner.with_min_y(inner.top() + bar + gap).with_max_y(page.bottom());
+        if self.tab != Tab::Effects {
+            let sheet = self.part(ui, rest, "sheet", |s, ui| match s.tab {
+                Tab::Microphone => s.microphone(ui, view),
+                _ => s.speakers(ui, view),
+            });
+            if (bar - self.bar).abs() > 0.5 || (sheet - self.sheet).abs() > 0.5 {
+                (self.bar, self.sheet) = (bar, sheet);
+                ui.ctx().request_repaint();
+            }
+            return;
+        }
         let (face, about) = if wide {
             let words = (rest.width() * 0.42).clamp(340.0, 560.0);
             let top = rest.top() + ((rest.height() - gap - self.about) * 0.42).max(0.0);
@@ -310,43 +399,49 @@ impl Screen {
         ui.min_rect().height()
     }
 
-    fn devices(&mut self, ui: &mut Ui, w: f32) {
-        if w >= WIDE {
-            ui.horizontal(|ui| {
-                let each = ((ui.available_width() - 372.0) / 2.0 - 12.0).min(460.0);
-                self.choices(ui, each);
-                self.switches(ui);
+    /// Sekmeler ve çark; geniş pencerede "Kendimi duy" da buradadır.
+    fn top(&mut self, ui: &mut Ui, wide: bool) {
+        let narrow = ui.available_width() < 460.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = if narrow { 2.0 } else { 6.0 };
+            ui.spacing_mut().button_padding.x = if narrow { 9.0 } else { 18.0 };
+            let size = if narrow { 15.0 } else { 18.0 };
+            for (tab, name) in [
+                (Tab::Effects, t("Efektler", "Effects")),
+                (Tab::Microphone, t("Mikrofon", "Microphone")),
+                (Tab::Speaker, t("Hoparlör", "Speakers")),
+            ] {
+                let (tone, on) = (self.shade, self.tab == tab);
+                let text =
+                    RichText::new(name).size(size).color(if on { tone.back } else { tone.ink });
+                let button = Button::new(text)
+                    .fill(if on { tone.ink } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::NONE)
+                    .corner_radius(19)
+                    .min_size(vec2(0.0, 40.0));
+                let r = ui.add(button).on_hover_cursor(CursorIcon::PointingHand);
+                r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, name));
+                if r.has_focus() {
+                    let ring = Stroke::new(3.0, tone.mix(0.62));
+                    ui.painter().rect_stroke(
+                        r.rect.expand(2.0),
+                        21.0,
+                        ring,
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                if r.clicked() && !on {
+                    (self.tab, self.rise) = (tab, 1.0);
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 18.0;
+                self.gear(ui);
+                if wide && self.tab == Tab::Effects {
+                    self.hear_myself(ui);
+                }
             });
-        } else {
-            let each = ui.available_width();
-            self.choices(ui, each);
-            ui.horizontal(|ui| self.switches(ui));
-        }
-    }
-
-    fn choices(&mut self, ui: &mut Ui, each: f32) {
-        let rect = choose(
-            ui,
-            t("Mikrofon", "Microphone"),
-            &self.devices,
-            true,
-            &mut self.setup.microphone,
-            each,
-        );
-        if matches!(self.state, State::Running { .. }) {
-            level_bar(ui, rect, self.shade, self.ear.level);
-        }
-        choose(ui, t("Çıkış", "Output"), &self.devices, false, &mut self.setup.output, each);
-    }
-
-    fn switches(&mut self, ui: &mut Ui) {
-        ui.add(Checkbox::new(&mut self.denoise, t("Gürültüyü azalt", "Reduce noise")));
-        ui.add(Checkbox::new(&mut self.setup.monitor, t("Kendimi duy", "Hear myself")))
-            .on_hover_text(t(
-                "Kulaklık tak; hoparlörde ses çınlar.",
-                "Use headphones; speakers will cause feedback.",
-            ));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.gear(ui));
+        });
     }
 
     /// Sahnedeki büyük yüz. Konuştukça ağzı oynar, gözleri fareyi izler.
@@ -412,6 +507,26 @@ impl Screen {
         });
         ui.add_space(6.0);
         ui.heading(self.headline());
+        self.trouble(ui);
+        ui.add_space(8.0);
+        self.sliders(ui, view.y < 700.0);
+        ui.add_space(8.0);
+        // Sığmayan düğme alt satıra geçer.
+        ui.horizontal_wrapped(|ui| {
+            if !beside {
+                self.mute(ui);
+            }
+            self.bypass(ui);
+            self.reset(ui);
+            if !wide {
+                self.hear_myself(ui);
+            }
+        });
+        self.advice(ui);
+    }
+
+    /// Ses gitmiyorsa nedeni ve çaresi.
+    fn trouble(&mut self, ui: &mut Ui) {
         if let State::Waiting(problem) = &self.state {
             ui.label(problem.text());
             let fix = match problem {
@@ -434,17 +549,10 @@ impl Screen {
         if self.state == State::Muted {
             ui.label(t("Karşı taraf seni duymuyor.", "The others can't hear you."));
         }
-        ui.add_space(8.0);
-        self.sliders(ui, view.y < 700.0);
-        ui.add_space(8.0);
-        // Sığmayan düğme alt satıra geçer.
-        ui.horizontal_wrapped(|ui| {
-            if !beside {
-                self.mute(ui);
-            }
-            self.bypass(ui);
-            self.reset(ui);
-        });
+    }
+
+    /// Mikrofonun seviyesinden çıkan öğüt, yoksa Discord'da ne seçileceği.
+    fn advice(&mut self, ui: &mut Ui) {
         let hint = self.hint();
         if let Some(advice) = self.ear.advice() {
             // İpucunun yerini alır; yukarıda çıksaydı düğmeler farenin altından kayardı.
@@ -572,11 +680,12 @@ impl Screen {
                 size,
                 t("Perde", "Pitch"),
                 &mut tune.pitch,
-                pitch_range(preset),
+                (pitch_range(preset), 0.5),
                 words,
             );
             let words = |v| amount(v, t("iri", "bigger"), t("ufak", "smaller"), same);
-            slider(ui, tone, size, t("Karakter", "Character"), &mut tune.formant, FORMANT, words);
+            let name = t("Karakter", "Character");
+            slider(ui, tone, size, name, &mut tune.formant, (FORMANT, 0.5), words);
         });
         title(ui, t("Bu sese özel", "This voice only"));
         let own = tune.own.get_or_insert(preset.own());
@@ -586,7 +695,7 @@ impl Screen {
             ui.spacing_mut().item_spacing = vec2(gap, 0.0);
             for (knob, value) in preset.knobs.iter().zip(own) {
                 let mut now = *value as f32;
-                slider(ui, tone, size, knob.name(), &mut now, 0.0..=100.0, |v| {
+                slider(ui, tone, size, knob.name(), &mut now, (0.0..=100.0, 1.0), |v| {
                     say!("%{v:.0}", "{v:.0}%")
                 });
                 *value = now as u8;
@@ -725,9 +834,9 @@ fn slider(
     size: egui::Vec2,
     name: &str,
     value: &mut f32,
-    range: RangeInclusive<f32>,
+    (range, step): (RangeInclusive<f32>, f64),
     words: impl Fn(f32) -> String,
-) {
+) -> Response {
     let wide = size.x;
     ui.allocate_ui(size, |ui| {
         ui.vertical(|ui| {
@@ -746,13 +855,7 @@ fn slider(
             ui.spacing_mut().slider_width = wide;
             let r = ui
                 .scope(|ui| {
-                    let w = &mut ui.visuals_mut().widgets;
-                    for x in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-                        x.bg_fill = Color32::TRANSPARENT;
-                        x.fg_stroke = egui::Stroke::NONE;
-                        x.bg_stroke = egui::Stroke::NONE;
-                    }
-                    let step = if *range.end() > 50.0 { 1.0 } else { 0.5 };
+                    board::hide(ui);
                     let slider = Slider::new(value, range.clone()).step_by(step).show_value(false);
                     ui.add(slider).labelled_by(label.id)
                 })
@@ -773,7 +876,18 @@ fn slider(
                 ui.painter().circle_filled(pos2(x(*value), y), 5.0, tone.back);
             }
         });
-    });
+    })
+    .response
+}
+
+/// Sesin tepesinden 0..1 seviye; -40 dB ve altı sessizlik sayılır.
+fn loudness(peak: f32) -> f32 {
+    (1.0 + 20.0 * peak.max(1e-6).log10() / 40.0).clamp(0.0, 1.0)
+}
+
+/// Düz ekolayzır dosyada yer tutmaz.
+fn written(bands: &[i16; 10]) -> Vec<i16> {
+    if *bands == [0; 10] { Vec::new() } else { bands.to_vec() }
 }
 
 fn amount(value: f32, low: &str, high: &str, same: &str) -> String {
@@ -806,9 +920,22 @@ fn choose(
         }
         Err(_) => t("VB-CABLE yok", "No VB-CABLE").into(),
     };
+    let usable: Vec<_> = usable().collect();
+    pick_from(ui, name, &usable, auto, pick, wide)
+}
+
+/// `auto`, seçim programa bırakılınca kullanılacak aygıtın adıdır.
+fn pick_from(
+    ui: &mut Ui,
+    name: &str,
+    usable: &[&Device],
+    auto: String,
+    pick: &mut Option<String>,
+    wide: f32,
+) -> Rect {
     let text = match pick {
         None => auto.clone(),
-        Some(id) => all
+        Some(id) => usable
             .iter()
             .find(|d| d.id == *id)
             .map_or(t("Takılı değil", "Not connected"), |d| &d.name)
@@ -817,6 +944,8 @@ fn choose(
     ui.allocate_ui_with_layout(vec2(wide, 38.0), Layout::left_to_right(Align::Center), |ui| {
         ui.set_width(wide);
         let label = ui.label(name);
+        // Alt alta kutular aynı yerden başlar.
+        ui.add_space((96.0 - label.rect.width()).max(0.0));
         let combo = ui.available_width();
         ComboBox::from_id_salt(name)
             .selected_text(&text)
@@ -829,7 +958,7 @@ fn choose(
                     None,
                     say!("Kendiliğinden ({auto})", "Automatic ({auto})"),
                 );
-                for d in usable() {
+                for d in usable {
                     ui.selectable_value(pick, Some(d.id.clone()), &d.name);
                 }
             })
@@ -876,7 +1005,7 @@ pub fn page(ui: &mut Ui, screen: &mut Screen) {
 /// Pencereyi ses ve ekran açmadan çizmek için.
 #[doc(hidden)]
 pub mod preview {
-    pub use super::{Screen, page, theme::apply};
+    pub use super::{Screen, Tab, page, theme::apply};
 }
 
 #[cfg(test)]
@@ -1016,7 +1145,9 @@ mod tests {
                     t("Sustur", "Mute"),
                     t("Efekti kapat", "Turn effect off"),
                     t("İlk hâline döndür", "Reset"),
-                    t("Gürültüyü azalt", "Reduce noise"),
+                    t("Efektler", "Effects"),
+                    t("Mikrofon", "Microphone"),
+                    t("Hoparlör", "Speakers"),
                     t("Kendimi duy", "Hear myself"),
                     t("Ayarlar", "Settings"),
                 ] {
@@ -1031,6 +1162,54 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Yeni sekmelerde de hiçbir denetim pencereden taşmaz ve ötekinin üstüne binmez.
+    #[test]
+    fn both_boards_fit_at_every_size() {
+        use egui::accesskit::Role::{Button, CheckBox, ComboBox, Slider, Tab as TabRole};
+        for (lang, (w, height)) in
+            [Lang::Turkish, Lang::English].into_iter().flat_map(|l| SIZES.map(|s| (l, s)))
+        {
+            lang::set(lang);
+            for tab in [Tab::Microphone, Tab::Speaker] {
+                let screen = Screen { tab, state: running(), ..Default::default() };
+                let mut h = window_of(vec2(w, height), screen);
+                h.state_mut().mic.bands[3] = 5;
+                h.state_mut().speaker.bands[3] = 5;
+                h.run_steps(20);
+                let mut seen: Vec<(String, Rect)> = Vec::new();
+                for role in [Button, CheckBox, ComboBox, Slider, TabRole] {
+                    let all = h.query_all_by_role(role);
+                    seen.extend(all.map(|n| (format!("{role:?} {:?}", n.value()), n.rect())));
+                }
+                assert!(seen.len() > 30, "{}", seen.len());
+                for (i, (name, a)) in seen.iter().enumerate() {
+                    let place = format!("{lang:?} {tab:?} {w}x{height} {name}: {a:?}");
+                    assert!(a.left() >= -0.5 && a.right() <= w + 0.5, "{place}");
+                    for (other, b) in &seen[i + 1..] {
+                        let over = a.shrink(1.0).intersects(b.shrink(1.0));
+                        assert!(!over, "{place} ile {other} {b:?} üst üste");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Simge, hangi sekme açık olursa olsun seçili sesin rengindedir.
+    #[test]
+    fn each_tab_has_its_own_colour_and_sleeps_when_it_is_off() {
+        let mut h = window(Screen { state: running(), ..Default::default() });
+        click(&mut h, "Mikrofon");
+        assert_eq!(h.state().shade, theme::tone("mikrofon"));
+        click(&mut h, "Hoparlör");
+        assert_eq!(h.state().shade, theme::ASLEEP);
+        assert_eq!(h.state().voice_tone(), theme::tone(PRESETS[0].id));
+        h.state_mut().speaker_state = SpeakerState::Starting;
+        h.run_steps(20);
+        assert_eq!(h.state().shade, theme::tone("hoparlor"));
+        click(&mut h, "Efektler");
+        h.get_by_label("Kendi sesin gidiyor");
     }
 
     /// İngilizce pencerenin hiçbir köşesinde Türkçe yazı kalmaz.
@@ -1072,6 +1251,11 @@ mod tests {
             s.program.answer = Some(crate::update::Answer::Newer([9, 0, 0]));
             let mut h = window(s);
             check(&h, "pencere");
+            for tab in ["Microphone", "Speakers"] {
+                click(&mut h, tab);
+                check(&h, tab);
+            }
+            click(&mut h, "Effects");
             click(&mut h, "Voice");
             check(&h, "menü");
             h.key_press(Key::Escape);
@@ -1198,7 +1382,13 @@ mod tests {
             output: Some("c".into()),
             monitor: true,
             muted: true,
+            ears: None,
         };
+        s.mic.bands[2] = -5;
+        s.mic.knobs[mic::GAIN] = 12;
+        s.speaker.knobs[spk::PLACE] = 23;
+        s.speaker_setup =
+            SpeakerSetup { on: true, idle: Some("b".into()), output: Some("h".into()) };
         s.program.close_to_tray = true;
         s.program.keys = [None, Some(Hotkey::ctrl_alt_f(3))];
         s.program.key_sound = false;
@@ -1208,6 +1398,8 @@ mod tests {
         // Hoparlörde çınlamasın diye "Kendimi duy" yeniden açılmaz.
         assert_eq!(again.setup, Setup { monitor: false, ..s.setup.clone() });
         assert_eq!(again.params(), s.params());
+        assert_eq!((again.mic, again.speaker), (s.mic, s.speaker));
+        assert_eq!(again.speaker_setup, s.speaker_setup);
         assert_eq!(s.config().tunes.len(), 1);
     }
 

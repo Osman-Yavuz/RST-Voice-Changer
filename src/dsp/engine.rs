@@ -3,13 +3,14 @@
 use super::denoise::Denoise;
 use super::effects::{Effect, Effects};
 use super::limiter::Limiter;
+use super::microphone::{self, DENOISE, MicTune, Microphone};
 use super::psola::{Pitch, Psola};
 use super::{BLOCK, Block, fade};
 use crate::presets::Preset;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
-    /// Kapalıyken ses değişmeden, aynı gecikmeyle geçer.
+    /// Kapalıyken yalnızca mikrofon ayarları uygulanır; gecikme değişmez.
     pub enabled: bool,
     pub denoise: bool,
     pub pitch: Pitch,
@@ -32,15 +33,18 @@ impl Params {
     }
 }
 
-const DELAY_BLOCKS: usize = Engine::LATENCY / BLOCK;
-const _: () = assert!(Engine::LATENCY.is_multiple_of(BLOCK));
+const DELAY_BLOCKS: usize = Psola::LATENCY / BLOCK;
+const _: () = assert!(Psola::LATENCY.is_multiple_of(BLOCK));
 
 pub struct Engine {
+    microphone: Microphone,
+    /// Gürültü azaltma açıkken ne kadar azaltacağı, 0..1.
+    strength: f32,
     denoise: Denoise,
     psola: Psola,
     effects: Effects,
     limiter: Limiter,
-    /// Değişmemiş ses, motorun gecikmesi kadar bekletilir. En eskisi başta.
+    /// Mikrofon ayarlarından geçmiş ama efektsiz ses, efekt kadar bekletilir. En eskisi başta.
     original: [Block; DELAY_BLOCKS],
     on: bool,
     wanted: bool,
@@ -54,6 +58,8 @@ impl Engine {
     /// parçacığına özeldir; taşınan motor ilk bloğunda bellek ayırır.
     pub fn new() -> Self {
         Engine {
+            microphone: Microphone::new(),
+            strength: 1.0,
             denoise: Denoise::new(),
             psola: Psola::new(),
             effects: Effects::new(),
@@ -66,9 +72,15 @@ impl Engine {
 
     pub fn set(&mut self, p: Params) {
         self.wanted = p.enabled;
-        self.denoise.set(p.denoise);
+        self.denoise.set(if p.denoise { self.strength } else { 0.0 });
         self.psola.set(p.pitch, p.formant, p.effect.manner(p.own));
         self.effects.set(p.effect, p.own);
+    }
+
+    /// Mikrofon sekmesinin ayarları. `set` çağrısından önce verilir.
+    pub fn set_microphone(&mut self, t: &MicTune) {
+        self.strength = t.knobs[DENOISE] as f32 / microphone::KNOBS[DENOISE].high as f32;
+        self.microphone.set(t);
     }
 
     pub fn process(&mut self, block: &mut Block) {
@@ -78,16 +90,17 @@ impl Engine {
         for x in block.iter_mut() {
             *x = if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
         }
+        self.microphone.before(block);
+        self.denoise.process(block);
+        self.microphone.after(block);
         let original = self.original[0];
         self.original.rotate_left(1);
         self.original[DELAY_BLOCKS - 1] = *block;
 
         // Kapalıyken de çalışır: açıldığında hazır olur ve işlemci yükü değişmez.
-        self.denoise.process(block);
         let mut air = [0.0; BLOCK];
         self.psola.process(block, &mut air);
         self.effects.process(block, &air);
-        self.limiter.process(block);
 
         match (self.on, self.wanted) {
             (true, true) => {}
@@ -96,6 +109,8 @@ impl Engine {
             (true, false) => *block = fade(block, &original),
         }
         self.on = self.wanted;
+        self.microphone.finish(block);
+        self.limiter.process(block);
     }
 }
 
@@ -131,6 +146,16 @@ mod tests {
         out
     }
 
+    /// Bilgisayar fanı gibi: boğuk ve konuşmadan kısık (yaklaşık -30 dB).
+    fn fan(seconds: f32) -> Vec<f32> {
+        let mut last = 0.0;
+        let soft = noise(seconds).into_iter().map(|x| {
+            last += 0.15 * (x - last);
+            last * 0.6
+        });
+        soft.collect()
+    }
+
     fn run(p: Params, x: &[f32]) -> Vec<f32> {
         feed(&mut Engine::new(), |_| p, x)
     }
@@ -139,11 +164,42 @@ mod tests {
     fn switched_off_is_your_own_voice() {
         assert_eq!(Engine::LATENCY, 1440);
         let x = voice(140.0, 900.0, 1.0);
-        let off = Params { enabled: false, ..Params::from_preset(&PRESETS[3], true) };
+        let off = Params { enabled: false, ..Params::from_preset(&PRESETS[3], false) };
         let y = run(off, &x);
         for (i, y) in y.iter().enumerate().skip(4800) {
             assert!((y - x[i - Engine::LATENCY]).abs() < 1e-6, "{i}");
         }
+    }
+
+    /// Mikrofon sekmesi efektten bağımsızdır: kendi sesiyle konuşan da kullanır.
+    #[test]
+    fn microphone_settings_work_without_an_effect() {
+        let x = voice(140.0, 900.0, 1.5);
+        for enabled in [false, true] {
+            let p = Params { enabled, ..PLAIN };
+            let mut e = Engine::new();
+            let mut t = microphone::START;
+            t.knobs[microphone::GAIN] = -6;
+            t.knobs[microphone::OUTPUT] = -6;
+            e.set_microphone(&t);
+            let quiet = rms(&feed(&mut e, |_| p, &x)[48_000..]);
+            let db = 20.0 * (quiet / rms(&run(p, &x)[48_000..])).log10();
+            assert!((-12.7..-11.3).contains(&db), "{enabled}: {db}");
+        }
+    }
+
+    #[test]
+    fn noise_reduction_has_a_strength() {
+        let x = fan(3.0);
+        let left = |strength: i16| {
+            let mut e = Engine::new();
+            let mut t = microphone::START;
+            t.knobs[DENOISE] = strength;
+            e.set_microphone(&t);
+            rms(&feed(&mut e, |_| Params { denoise: true, ..PLAIN }, &x)[48_000..])
+        };
+        let (none, half, all) = (left(0), left(50), left(100));
+        assert!(none > half * 1.3 && half > all * 1.3, "{none} {half} {all}");
     }
 
     #[test]
@@ -162,16 +218,7 @@ mod tests {
         let on = Params { denoise: true, ..PLAIN };
         let drop =
             |x: &[f32]| 20.0 * (rms(&run(PLAIN, x)[48_000..]) / rms(&run(on, x)[48_000..])).log10();
-        // Bilgisayar fanı gibi: boğuk ve konuşmadan kısık (yaklaşık -30 dB).
-        let mut last = 0.0;
-        let fan: Vec<f32> = noise(3.0)
-            .iter()
-            .map(|x| {
-                last += 0.15 * (x - last);
-                last * 0.6
-            })
-            .collect();
-        let (fan, speech) = (drop(&fan), drop(&voice(120.0, 1000.0, 3.0)));
+        let (fan, speech) = (drop(&fan(3.0)), drop(&voice(120.0, 1000.0, 3.0)));
         assert!(fan >= 10.0, "fan yalnızca {fan} dB düştü");
         assert!(speech <= 6.0, "ses {speech} dB düştü");
     }

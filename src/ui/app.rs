@@ -7,8 +7,11 @@ use super::{Screen, TITLE, page, theme};
 use crate::audio::devices::{self, Device, Setup};
 use crate::audio::live::Live;
 use crate::audio::live::State;
+use crate::audio::route::{Route, SpeakerSetup, SpeakerState, Undo};
 use crate::config::Config;
 use crate::dsp::engine::Params;
+use crate::dsp::microphone::MicTune;
+use crate::dsp::speaker::SpeakerTune;
 use crate::hotkey::Hotkey;
 use crate::lang::{say, t};
 use crate::update::{self, Answer};
@@ -144,7 +147,7 @@ impl Tray {
 }
 
 fn face(screen: &Screen, size: u32) -> Vec<u8> {
-    let tone = screen.goal();
+    let tone = screen.voice_tone();
     icon::rgba(size, rgb(tone.back), rgb(tone.ink), screen.live())
 }
 
@@ -155,7 +158,10 @@ fn rgb(c: Color32) -> [u8; 3] {
 struct App {
     screen: Screen,
     live: Live,
+    /// Yönetici olarak açıldıysa yoktur: geri alma kaydı yazılamaz.
+    route: Option<Route>,
     sent: (Setup, Params),
+    sent_sound: (MicTune, SpeakerTune, SpeakerSetup),
     devices: Arc<Mutex<Vec<Device>>>,
     path: PathBuf,
     /// Dosyaya yazılacak son ayarlar ve ne zaman değiştikleri.
@@ -204,9 +210,15 @@ impl App {
         screen.program.tray = tray.is_some();
 
         let sent = (screen.setup.clone(), screen.params());
+        let sent_sound = (screen.mic, screen.speaker, screen.speaker_setup.clone());
         let mut app = App {
-            live: Live::start(sent.0.clone(), sent.1),
+            live: Live::start(sent.0.clone(), sent.1, &screen.mic),
+            route: (!s.read_only).then(|| {
+                let undo = Undo::beside(&s.path);
+                Route::start(screen.speaker_setup.clone(), &screen.speaker, undo)
+            }),
             sent,
+            sent_sound,
             devices: watch_devices(&inbox),
             path: s.path,
             config: s.config,
@@ -268,6 +280,8 @@ impl App {
             }
         }
         self.screen.state = self.live.state();
+        self.screen.speaker_state =
+            self.route.as_ref().map_or(SpeakerState::Off, |route| route.state());
     }
 
     /// Çıkmak isteyene, sesinin kesileceği bir kez söylenir; ikinci istek çıkarır.
@@ -325,7 +339,13 @@ impl App {
         for ask in std::mem::take(&mut self.screen.program.asks) {
             self.answer(ask);
         }
-        let now = (self.screen.setup.clone(), self.screen.params());
+        let mut now = (self.screen.setup.clone(), self.screen.params());
+        if let (SpeakerState::Running { output, .. }, true) =
+            (&self.screen.speaker_state, now.0.monitor)
+        {
+            now.0.ears = Some(output.id.clone());
+        }
+        self.sync_sound();
         if now.1 != self.sent.1 {
             self.live.set_params(now.1);
         }
@@ -344,6 +364,23 @@ impl App {
         }
         if self.changed.is_some_and(|t| t.elapsed() >= SETTLE) {
             self.save();
+        }
+    }
+
+    fn sync_sound(&mut self) {
+        let (mic, speaker, setup) = &mut self.sent_sound;
+        if *mic != self.screen.mic {
+            *mic = self.screen.mic;
+            self.live.set_microphone(mic);
+        }
+        let Some(route) = &self.route else { return };
+        if *speaker != self.screen.speaker {
+            *speaker = self.screen.speaker;
+            route.set_tune(speaker);
+        }
+        if *setup != self.screen.speaker_setup {
+            setup.clone_from(&self.screen.speaker_setup);
+            route.set_setup(setup.clone());
         }
     }
 
@@ -375,6 +412,18 @@ impl App {
             Ask::OpenReleases => win::open(update::PAGE),
             Ask::Quit => {
                 self.quit = true;
+                true
+            }
+            Ask::SpeakerLevel(percent) => {
+                if let Some(route) = &self.route {
+                    route.set_level(percent as f32 / 100.0);
+                }
+                true
+            }
+            Ask::RestartSpeaker => {
+                if let Some(route) = &self.route {
+                    route.again();
+                }
                 true
             }
             Ask::OpenLicences => win::open(concat!(
@@ -462,7 +511,7 @@ impl eframe::App for View<'_> {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         // Ağız ve seviye saniyede 30 kez yenilenir; uyuyan ya da küçültülmüş pencere boşuna çalışmaz.
-        let running = app.screen.live() || matches!(app.screen.state, State::Running { .. });
+        let running = app.screen.awake() || matches!(app.screen.state, State::Running { .. });
         let busy = running && !ctx.input(|i| i.viewport().minimized == Some(true));
         let pause = if app.due {
             SOON_MS.into()
@@ -478,6 +527,7 @@ impl eframe::App for View<'_> {
         let app = &mut *self.app;
         let seconds = ui.input(|i| i.stable_dt).min(0.1);
         app.screen.hear(app.live.meters(), seconds);
+        app.screen.hear_speaker(app.route.as_ref().map_or((0.0, 0.0), |r| r.meters()), seconds);
         app.screen.devices.clone_from(&app.devices.lock().unwrap_or_else(PoisonError::into_inner));
         page(ui, &mut app.screen);
         let tone = app.screen.shade;

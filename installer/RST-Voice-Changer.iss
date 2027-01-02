@@ -116,6 +116,10 @@ Type: files; Name: "{userdesktop}\{#Name}.lnk"; Tasks: not (masaustu or masaustu
 [Run]
 Filename: "{app}\{#Program}.exe"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
 
+; Program yarıda kapanmışsa değiştirdiği ses çıkışını, silinmeden önce geri alır.
+[UninstallRun]
+Filename: "{app}\{#Program}.exe"; Parameters: "--ses-cikisini-geri-al"; RunOnceId: "SesCikisi"
+
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
@@ -344,6 +348,7 @@ begin
         DeleteFile(Dir + '\rst-voice-changer.toml');
         DeleteFile(Dir + '\rst-voice-changer.bozuk.toml');
         DeleteFile(Dir + '\rst-voice-changer.yeni.toml');
+        DeleteFile(Dir + '\ses-cikisi-geri-al.txt');
         RemoveDir(Dir);
       end;
     if HasCable then

@@ -42,6 +42,9 @@ pub fn tone(id: &str) -> Tone {
         "sualti" => t(0x0B, 0x5A, 0x78, LIGHT),
         "megafon" => t(0xF2, 0xE2, 0xBE, DARK),
         "dag" => t(0x9C, 0xDF, 0xC2, DARK),
+        // Sekmeler.
+        "mikrofon" => t(0xFF, 0x86, 0x72, DARK),
+        "hoparlor" => t(0x0E, 0x63, 0x60, LIGHT),
         "dede" => t(0x6A, 0x40, 0x28, LIGHT),
         _ => t(0x7F, 0xD0, 0xE4, DARK),
     }
@@ -146,7 +149,9 @@ mod tests {
 
     #[test]
     fn every_text_and_box_is_readable_on_its_ground() {
-        for t in PRESETS.iter().map(|p| tone(p.id)).chain([ASLEEP]) {
+        for t in
+            PRESETS.iter().map(|p| tone(p.id)).chain([ASLEEP, tone("mikrofon"), tone("hoparlor")])
+        {
             // Kutuların içi zeminden biraz koyudur; yazı orada da okunur.
             for back in [t.back, t.mix(0.08), t.mix(0.16)] {
                 assert!(contrast(back, t.ink) >= 4.5, "{t:?}: {}", contrast(back, t.ink));

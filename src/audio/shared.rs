@@ -3,8 +3,11 @@
 
 use crate::dsp::effects::Effect;
 use crate::dsp::engine::Params;
+use crate::dsp::microphone::{self, MicTune};
 use crate::dsp::psola::Pitch;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use crate::dsp::speaker::{self, SpeakerTune};
+use crate::dsp::tune::Tune;
+use std::sync::atomic::{AtomicI16, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Meters {
@@ -36,10 +39,35 @@ impl Default for Counts {
     }
 }
 
-#[derive(Default)]
+/// Bir sekmenin ayarları. Her düğme kendi başına anlamlıdır ve yumuşayarak değişir; yarısı
+/// eski yarısı yeni okunan bir takım duyulmaz.
+struct Dials<const K: usize> {
+    bands: [AtomicI16; 10],
+    knobs: [AtomicI16; K],
+}
+
+impl<const K: usize> Dials<K> {
+    fn new(t: &Tune<K>) -> Self {
+        Dials { bands: t.bands.map(AtomicI16::new), knobs: t.knobs.map(AtomicI16::new) }
+    }
+
+    fn set(&self, t: &Tune<K>) {
+        let all = self.bands.iter().chain(&self.knobs).zip(t.bands.iter().chain(&t.knobs));
+        all.for_each(|(to, v)| to.store(*v, Relaxed));
+    }
+
+    fn get(&self) -> Tune<K> {
+        Tune {
+            bands: std::array::from_fn(|i| self.bands[i].load(Relaxed)),
+            knobs: std::array::from_fn(|i| self.knobs[i].load(Relaxed)),
+        }
+    }
+}
+
 pub struct Shared {
     /// Bütün ayarlar tek sayıda durur; yarısı eski yarısı yeni okunamaz.
     params: AtomicU64,
+    microphone: Dials<{ microphone::KNOBS.len() }>,
     input_peak: AtomicU32,
     output_peak: AtomicU32,
     latency: AtomicU32,
@@ -49,6 +77,23 @@ pub struct Shared {
     plays: AtomicU32,
     listens: AtomicU32,
     delays: Counts,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Shared {
+            params: AtomicU64::default(),
+            microphone: Dials::new(&microphone::START),
+            input_peak: AtomicU32::default(),
+            output_peak: AtomicU32::default(),
+            latency: AtomicU32::default(),
+            dropouts: AtomicU32::default(),
+            captures: AtomicU32::default(),
+            plays: AtomicU32::default(),
+            listens: AtomicU32::default(),
+            delays: Counts::default(),
+        }
+    }
 }
 
 // Ayarların 64 bitteki yerleri.
@@ -102,6 +147,14 @@ impl Shared {
             effect: Effect::ALL[(all >> EFFECT & 31) as usize % Effect::ALL.len()],
             own: OWN.map(|at| (all >> at & 127) as u8),
         }
+    }
+
+    pub fn set_microphone(&self, t: &MicTune) {
+        self.microphone.set(t);
+    }
+
+    pub fn microphone(&self) -> MicTune {
+        self.microphone.get()
     }
 
     /// Tepe değerlerini sıfırlar; tek bir okuyan olmalıdır.
@@ -165,6 +218,70 @@ impl Shared {
 
     pub(super) fn lost(&self, times: u32) {
         self.dropouts.fetch_add(times, Relaxed);
+    }
+}
+
+/// Hoparlör yolunun ortak değerleri.
+pub struct SpeakerShared {
+    tune: Dials<{ speaker::KNOBS.len() }>,
+    /// Windows'un ses tuşlarıyla istenen kazanç, 0..1.
+    level: AtomicU32,
+    peak: AtomicU32,
+    latency: AtomicU32,
+    captures: AtomicU32,
+    plays: AtomicU32,
+}
+
+impl SpeakerShared {
+    pub fn new(t: &SpeakerTune) -> Self {
+        SpeakerShared {
+            tune: Dials::new(t),
+            level: AtomicU32::new(1f32.to_bits()),
+            peak: AtomicU32::default(),
+            latency: AtomicU32::default(),
+            captures: AtomicU32::default(),
+            plays: AtomicU32::default(),
+        }
+    }
+
+    pub fn set(&self, t: &SpeakerTune) {
+        self.tune.set(t);
+    }
+
+    pub(super) fn tune(&self) -> SpeakerTune {
+        self.tune.get()
+    }
+
+    pub(super) fn set_level(&self, gain: f32) {
+        self.level.store(gain.to_bits(), Relaxed);
+    }
+
+    pub(super) fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(Relaxed))
+    }
+
+    /// Çıkan sesin son okumadan beri en yüksek değeri ve eklenen gecikme, ms.
+    pub fn meters(&self) -> (f32, f32) {
+        let peak = f32::from_bits(self.peak.swap(0, Relaxed));
+        (peak, f32::from_bits(self.latency.load(Relaxed)))
+    }
+
+    /// Yakalamanın ve çıkışın çağrı sayıları.
+    pub(super) fn activity(&self) -> (u32, u32) {
+        (self.captures.load(Relaxed), self.plays.load(Relaxed))
+    }
+
+    pub(super) fn captured(&self) {
+        self.captures.fetch_add(1, Relaxed);
+    }
+
+    pub(super) fn played(&self, peak: f32) {
+        self.plays.fetch_add(1, Relaxed);
+        raise(&self.peak, peak);
+    }
+
+    pub(super) fn measured(&self, latency_ms: f32) {
+        self.latency.store(latency_ms.to_bits(), Relaxed);
     }
 }
 

@@ -24,6 +24,9 @@ pub enum Ask {
     ReportProblem,
     OpenCableSite,
     OpenLicences,
+    /// Gerçek hoparlörün Windows düzeyi, yüzde.
+    SpeakerLevel(u8),
+    RestartSpeaker,
     Quit,
 }
 
