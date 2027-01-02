@@ -13,7 +13,18 @@ header,.stage,.voices,.tab>div,.plain,footer{max-width:1240px;margin-inline:auto
 footer{max-width:none;text-align:center;padding-block:72px 56px}
 footer p{margin:36px auto 0;display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:center}
 header{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:center;padding-top:22px}
-header strong{font-size:1.125rem}
+header strong,.brand{font-size:1.125rem}
+.brand{font-family:"Segoe UI Black","Segoe UI",system-ui,-apple-system,"Arial Black",sans-serif;font-weight:900;text-decoration:none}
+.stage.guide{min-height:0;grid-template-columns:minmax(0,1.5fr) minmax(0,.7fr)}
+.guide h1{font-size:clamp(2.25rem,4.4vw,3.75rem)}
+.guide .words p{max-width:54ch}
+.after{margin-top:24px}
+.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-weight:400}
+th{text-align:left}
+th,td{padding:12px 20px 12px 0;border-bottom:2px solid var(--dark);vertical-align:top}
+td:first-child{font-weight:700;white-space:nowrap}
+pre{background:var(--dark);color:var(--light);padding:18px 20px;border-radius:12px;overflow-x:auto;font-size:1rem;margin:20px 0}
 nav{display:flex;gap:24px}
 .stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr);gap:24px;align-items:end;min-height:min(640px,78vh)}
 .words{align-self:center;padding-block:48px;display:grid;gap:22px;justify-items:start}
@@ -40,7 +51,7 @@ dd{margin:0;font-weight:400}
 .warn{margin-top:32px;background:#F2E2BE;padding:16px 20px;border-radius:12px;max-width:none}
 ol{margin:0;padding-left:1.5em;display:grid;gap:18px;font-weight:400;max-width:66ch}
 li::marker{font-weight:900}
-@media(max-width:860px){.stage,.tab>div{grid-template-columns:minmax(0,1fr)}.stage{min-height:0}.words{padding-block:40px 8px}.stage img{max-height:52vh}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}dl{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){td:first-child{white-space:normal}.stage.guide img{max-height:34vh}.stage,.stage.guide,.tab>div{grid-template-columns:minmax(0,1fr)}.stage{min-height:0}.words{padding-block:40px 8px}.stage img{max-height:52vh}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}dl{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .v-kiz{--b:#B01968;--i:#FFFBF4}
 .v-cocuk{--b:#1F56C4;--i:#FFFBF4}
